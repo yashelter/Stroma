@@ -54,43 +54,43 @@
 
     <div class="sliders">
         <div class="slider-row">
-            <span>Вес, @State.Profile.Units</span>
-            <button type="button" aria-label="Уменьшить вес" @onclick="() => _weight = Math.Max(0, _weight - step)">−</button>
+            <span class="slider-label">Вес, @State.Profile.Units</span>
+            <button type="button" class="btn-minus" aria-label="Уменьшить вес" @onclick="() => _weight = Math.Max(0, _weight - step)">−</button>
             <input type="range" min="0" max="@maxSliderWeight" step="@step" @bind="_weight" @bind:event="oninput" />
-            <button type="button" aria-label="Увеличить вес" @onclick="() => _weight += step">+</button>
+            <button type="button" class="btn-plus" aria-label="Увеличить вес" @onclick="() => _weight += step">+</button>
             <input type="number" min="0" step="@step" @bind="_weight" />
         </div>
 
         <div class="slider-row">
-            <span>Повторения</span>
-            <button type="button" aria-label="Уменьшить повторения" @onclick="() => _reps = Math.Max(0, _reps - 1)">−</button>
+            <span class="slider-label">Повторения</span>
+            <button type="button" class="btn-minus" aria-label="Уменьшить повторения" @onclick="() => _reps = Math.Max(0, _reps - 1)">−</button>
             <input type="range" min="0" max="50" step="1" @bind="_reps" @bind:event="oninput" />
-            <button type="button" aria-label="Увеличить повторения" @onclick="() => _reps = Math.Min(50, _reps + 1)">+</button>
+            <button type="button" class="btn-plus" aria-label="Увеличить повторения" @onclick="() => _reps = Math.Min(50, _reps + 1)">+</button>
             <input type="number" min="0" step="1" @bind="_reps" />
         </div>
 
         <div class="slider-row">
-            <span>RIR @(_rir?.ToString() ?? "—")</span>
-            <button type="button" aria-label="Уменьшить RIR" @onclick="() => _rir = Math.Max(0, (_rir ?? 1) - 1)">−</button>
+            <span class="slider-label">RIR @(_rir?.ToString() ?? "—")</span>
+            <button type="button" class="btn-minus" aria-label="Уменьшить RIR" @onclick="() => _rir = Math.Max(0, (_rir ?? 1) - 1)">−</button>
             <input type="range" min="0" max="10" step="1" value="@(_rir ?? 0)" @oninput="OnRirSlider" />
-            <button type="button" aria-label="Увеличить RIR" @onclick="() => _rir = Math.Min(10, (_rir ?? 0) + 1)">+</button>
+            <button type="button" class="btn-plus" aria-label="Увеличить RIR" @onclick="() => _rir = Math.Min(10, (_rir ?? 0) + 1)">+</button>
             <input type="number" min="0" max="10" step="1" @bind="_rir" placeholder="—" />
         </div>
     </div>
 
     @if (Exercise.ProgressionMode == "duration")
     {
-        <label style="display:flex;justify-content:space-between;align-items:center;margin:.4rem 0;">
+        <div class="inline-row" style="justify-content:space-between;margin:.4rem 0;">
             <span>Фактическая длительность, с</span>
-            <input type="number" min="0" style="width:100px;" @bind="_durationSeconds" />
-        </label>
+            <input type="number" min="0" class="compact-num" @bind="_durationSeconds" />
+        </div>
     }
     @if (Exercise.ProgressionMode == "distance")
     {
-        <label style="display:flex;justify-content:space-between;align-items:center;margin:.4rem 0;">
+        <div class="inline-row" style="justify-content:space-between;margin:.4rem 0;">
             <span>Фактическая дистанция, м</span>
-            <input type="number" min="0" style="width:100px;" @bind="_distance" />
-        </label>
+            <input type="number" min="0" class="compact-num" @bind="_distance" />
+        </div>
     }
 
     <div class="checks">

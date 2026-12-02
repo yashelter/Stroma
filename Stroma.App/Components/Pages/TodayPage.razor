@@ -74,13 +74,15 @@ else if (State.Program != null && State.Program.Workouts.Count > 0)
     }
 
     <div class="panel">
-        <div class="actions" style="margin:0;">
-            <label style="display:flex;align-items:center;gap:.5rem;">
-                Дата:
-                <input type="date" @bind="_scheduleDate" />
+        <div class="inline-row" style="justify-content:space-between;">
+            <label class="inline-row" style="flex:1 1 180px;">
+                <span>Дата:</span>
+                <input type="date" style="flex:1;min-width:130px;" @bind="_scheduleDate" />
             </label>
-            <button @onclick="SaveScheduleAsync">Перенести</button>
-            <button @onclick="() => _showSkip = !_showSkip">Пропустить занятие</button>
+            <div class="actions" style="margin:0;">
+                <button class="small" @onclick="SaveScheduleAsync">Перенести</button>
+                <button class="small" @onclick="() => _showSkip = !_showSkip">Пропустить</button>
+            </div>
         </div>
         @if (_showSkip)
         {

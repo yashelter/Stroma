@@ -4,10 +4,10 @@
 <h1>Прогресс</h1>
 
 <div class="panel">
-    <div class="actions" style="justify-content:space-between;align-items:center;margin:0;">
-        <label style="display:flex;align-items:center;gap:.5rem;">
-            Период:
-            <select @bind="_period">
+    <div class="inline-row" style="justify-content:space-between;">
+        <label class="inline-row" style="flex:1 1 180px;">
+            <span>Период:</span>
+            <select style="flex:1;min-width:130px;" @bind="_period">
                 <option value="week">Неделя</option>
                 <option value="month">Месяц</option>
                 <option value="three">3 месяца</option>

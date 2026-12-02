@@ -22,11 +22,9 @@
                 <h2 style="margin:0;">@prog.Name</h2>
                 <p class="muted" style="margin:.2rem 0;">Версия @prog.Version · Цикл @prog.CurrentCycleNumber · Силовых дней: @prog.CycleLength</p>
             </div>
-            <div class="actions" style="margin:0;">
-                <label style="display:flex;align-items:center;gap:.4rem;">
-                    Дней в цикле:
-                    <input type="number" min="1" max="@prog.Workouts.Count" style="width:70px;" @bind="_cycleLength" />
-                </label>
+            <div class="inline-row">
+                <span>Дней в цикле:</span>
+                <input type="number" min="1" max="@prog.Workouts.Count" class="compact-num" @bind="_cycleLength" />
                 <button class="small" @onclick="SaveCycleLengthAsync">Сохранить</button>
             </div>
         </div>
