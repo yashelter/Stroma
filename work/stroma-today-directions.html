@@ -1,0 +1,105 @@
+<div id="stroma-today-directions" class="viz-carousel viz-dotted-background" aria-label="Варианты экрана Сегодня" data-previous-label="Предыдущий вариант" data-next-label="Следующий вариант">
+  <section class="stroma-stage" data-variant="Спортивный" aria-label="Спортивный вариант">
+    <article class="stroma-phone stroma-sport" aria-label="Макет экрана Сегодня">
+      <header class="stroma-top"><span>Stroma</span><strong>Сегодня</strong></header>
+      <div class="stroma-workout">
+        <div class="stroma-heading"><p data-plan-status>По плану</p><h2 data-plan-title>Тренировка A</h2><p data-plan-count>5 упражнений</p></div>
+        <label class="stroma-picker">Выбрать тренировку<select aria-label="Выбрать тренировку"><option value="a">Тренировка A</option><option value="b">Тренировка B</option></select></label>
+      </div>
+      <div class="stroma-plan"><h3>Упражнения</h3><ul data-exercises></ul></div>
+      <footer class="stroma-footer"><button type="button" data-start>Начать тренировку</button><p class="stroma-result" role="status" hidden></p></footer>
+    </article>
+  </section>
+  <section class="stroma-stage" data-variant="Лаконичный" aria-label="Лаконичный вариант" hidden>
+    <article class="stroma-phone stroma-quiet" aria-label="Макет экрана Сегодня">
+      <header class="stroma-top"><span>Stroma</span><strong>Сегодня</strong></header>
+      <label class="stroma-picker">Выбрать тренировку<select aria-label="Выбрать тренировку"><option value="a">Тренировка A</option><option value="b">Тренировка B</option></select></label>
+      <div class="stroma-workout">
+        <div class="stroma-heading"><p data-plan-status>По плану</p><h2 data-plan-title>Тренировка A</h2><p data-plan-count>5 упражнений</p></div>
+      </div>
+      <div class="stroma-plan"><h3>Упражнения</h3><ul data-exercises></ul></div>
+      <footer class="stroma-footer"><button type="button" data-start>Начать тренировку</button><p class="stroma-result" role="status" hidden></p></footer>
+    </article>
+  </section>
+</div>
+
+<style>
+  #stroma-today-directions .stroma-stage { padding: 14px min(4vw, 22px); }
+  #stroma-today-directions .stroma-phone {
+    color-scheme: light dark;
+    box-sizing: border-box;
+    width: min(100%, 370px);
+    margin-inline: auto;
+    overflow: hidden;
+    border: 1px solid light-dark(#dce2dc, #363d39);
+    border-radius: 22px;
+    background: light-dark(#fbfcf9, #171c19);
+    color: light-dark(#182319, #f1f5ee);
+    font: 15px/1.35 system-ui, sans-serif;
+  }
+  #stroma-today-directions .stroma-top { display: flex; justify-content: space-between; align-items: center; padding: 15px 18px; }
+  #stroma-today-directions .stroma-top span { font-weight: 750; letter-spacing: -.025em; }
+  #stroma-today-directions .stroma-top strong { font-size: 13px; font-weight: 600; }
+  #stroma-today-directions .stroma-heading p, #stroma-today-directions .stroma-result { margin: 0; }
+  #stroma-today-directions .stroma-heading h2 { margin: 3px 0; font: 750 27px/1.1 system-ui, sans-serif; letter-spacing: -.035em; }
+  #stroma-today-directions .stroma-picker { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+  #stroma-today-directions .stroma-picker select { min-width: 0; min-height: 44px; padding: 5px 9px; border: 1px solid light-dark(#c6cec5, #56645a); border-radius: 8px; background: light-dark(#fff, #202822); color: light-dark(#182319, #f1f5ee); font: inherit; font-size: 16px; }
+  #stroma-today-directions .stroma-workout { display: grid; gap: 12px; }
+  #stroma-today-directions .stroma-sport .stroma-workout { margin: 0 12px; padding: 14px; border-radius: 13px; background: light-dark(#d5f365, #303f22); color: light-dark(#172102, #f0ffd7); }
+  #stroma-today-directions .stroma-sport .stroma-heading h2 { font-size: clamp(29px, 7vw, 36px); }
+  #stroma-today-directions .stroma-quiet .stroma-picker { margin: 0 18px; }
+  #stroma-today-directions .stroma-quiet .stroma-workout { margin: 12px 18px 0; padding: 12px 0 0; border-top: 1px solid light-dark(#dce2dc, #363d39); }
+  #stroma-today-directions .stroma-heading p { font-size: 13px; }
+  #stroma-today-directions .stroma-plan { margin: 13px 18px 0; }
+  #stroma-today-directions .stroma-plan h3 { margin: 0 0 3px; font: 700 14px/1.35 system-ui, sans-serif; }
+  #stroma-today-directions .stroma-plan ul { list-style: none; margin: 0; padding: 0; }
+  #stroma-today-directions .stroma-plan li { display: flex; justify-content: space-between; align-items: baseline; gap: 7px; padding: 8px 0; border-bottom: 1px solid light-dark(#e2e8e1, #343d36); }
+  #stroma-today-directions .stroma-plan li span + span { white-space: nowrap; color: light-dark(#46574b, #b6c4b8); font-size: 13px; font-variant-numeric: tabular-nums; }
+  #stroma-today-directions .stroma-footer { padding: 12px 18px 15px; }
+  #stroma-today-directions .stroma-footer button { width: 100%; min-height: 46px; border: 0; border-radius: 9px; color: #fff; background: light-dark(#245644, #28624d); font: 700 15px/1.25 system-ui, sans-serif; }
+  #stroma-today-directions .stroma-sport .stroma-footer button { color: #1b2603; background: #d5f365; }
+  #stroma-today-directions .stroma-result { margin-top: 7px; font-size: 13px; }
+</style>
+
+<script>
+  (() => {
+    const root = document.getElementById('stroma-today-directions');
+    const workouts = {
+      a: { name: 'Тренировка A', status: 'По плану', exercises: [['Приседания', '3 × 8–12'], ['Жим лёжа', '3 × 8–12'], ['Тяга верхнего блока', '3 × 8–12'], ['Разведения гантелей в стороны', '3 × 12–20'], ['Сгибание ног', '2 × 10–15']] },
+      b: { name: 'Тренировка B', status: 'Выбрана из программы', exercises: [['Румынская тяга', '3 × 8–12'], ['Наклонный жим гантелей', '3 × 8–12'], ['Горизонтальная тяга', '3 × 8–12'], ['Разведения на задние дельты', '3 × 12–20'], ['Подъём на носки', '3 × 12–20']] }
+    };
+
+    for (const phone of root.querySelectorAll('.stroma-phone')) {
+      const picker = phone.querySelector('select');
+      const status = phone.querySelector('[data-plan-status]');
+      const title = phone.querySelector('[data-plan-title]');
+      const count = phone.querySelector('[data-plan-count]');
+      const list = phone.querySelector('[data-exercises]');
+      const result = phone.querySelector('.stroma-result');
+
+      function showWorkout() {
+        const workout = workouts[picker.value];
+        status.textContent = workout.status;
+        title.textContent = workout.name;
+        count.textContent = `${workout.exercises.length} упражнений`;
+        list.replaceChildren(...workout.exercises.map(([name, volume]) => {
+          const item = document.createElement('li');
+          const nameText = document.createElement('span');
+          const volumeText = document.createElement('span');
+          nameText.textContent = name;
+          volumeText.textContent = volume;
+          item.append(nameText, volumeText);
+          return item;
+        }));
+        result.hidden = true;
+      }
+
+      picker.addEventListener('change', showWorkout);
+      phone.querySelector('[data-start]').addEventListener('click', () => {
+        result.hidden = false;
+        result.textContent = `Запуск в макете · ${workouts[picker.value].name}`;
+      });
+      showWorkout();
+    }
+  })();
+</script>
