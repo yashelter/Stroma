@@ -16,7 +16,11 @@ public sealed class InstallResultReceiver : BroadcastReceiver
         PackageInstallStatus status = (PackageInstallStatus)intent.GetIntExtra(PackageInstaller.ExtraStatus, -1);
         if (status == PackageInstallStatus.PendingUserAction)
         {
-            Intent? confirm = (Intent?)intent.GetParcelableExtra(Intent.ExtraIntent);
+            Intent? confirm = OperatingSystem.IsAndroidVersionAtLeast(33)
+                ? intent.GetParcelableExtra(Intent.ExtraIntent, Java.Lang.Class.FromType(typeof(Intent))) as Intent
+#pragma warning disable CA1422
+                : (Intent?)intent.GetParcelableExtra(Intent.ExtraIntent);
+#pragma warning restore CA1422
             if (confirm != null)
             {
                 confirm.AddFlags(ActivityFlags.NewTask);

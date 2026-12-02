@@ -137,7 +137,7 @@ public sealed class RestTimerForegroundService : Service
         if (!OperatingSystem.IsAndroidVersionAtLeast(26)) { return; }
         NotificationManager? mgr = (NotificationManager?)GetSystemService(NotificationService);
         if (mgr?.GetNotificationChannel(ChannelId) != null) { return; }
-        NotificationChannel channel = new(ChannelId, "Таймер отдыха SPORT", NotificationImportance.Low)
+        NotificationChannel channel = new(ChannelId, "Таймер отдыха Stroma", NotificationImportance.Low)
         {
             Description = "Обратный отсчёт отдыха между подходами"
         };
@@ -153,13 +153,13 @@ public sealed class RestTimerForegroundService : Service
             PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
 
         return new NotificationCompat.Builder(this, ChannelId)
-            .SetContentTitle("Отдых между подходами")
-            .SetContentText($"Осталось: {remaining}")
-            .SetSmallIcon(global::Android.Resource.Drawable.IcLockIdleAlarm)
-            .SetOngoing(true)
-            .SetOnlyAlertOnce(true)
-            .SetContentIntent(pending)
-            .Build();
+            .SetContentTitle("Отдых между подходами")!
+            .SetContentText($"Осталось: {remaining}")!
+            .SetSmallIcon(global::Android.Resource.Drawable.IcLockIdleAlarm)!
+            .SetOngoing(true)!
+            .SetOnlyAlertOnce(true)!
+            .SetContentIntent(pending)!
+            .Build()!;
     }
 
     private static string FormatRemaining(long endUtcTicks)
