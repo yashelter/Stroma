@@ -1,0 +1,385 @@
+@inject SportAppState State
+
+<p class="eyebrow">КОНСТРУКТОР ПРОГРАММЫ</p>
+<h1>Программа</h1>
+
+<div class="actions">
+    <button class="primary" @onclick="() => _showAiModal = true">Настройка через ИИ (Экспорт / Импорт)</button>
+    @if (State.Program == null)
+    {
+        <button @onclick="() => State.CreateStarterProgramAsync()">Выбрать шаблон SPORT</button>
+    }
+</div>
+
+@if (State.Program != null)
+{
+    ProgramDocument prog = State.Program;
+    _selectedDay = Math.Clamp(_selectedDay, 0, Math.Max(0, prog.Workouts.Count - 1));
+
+    <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;">
+            <div>
+                <h2 style="margin:0;">@prog.Name</h2>
+                <p class="muted" style="margin:.2rem 0;">Версия @prog.Version · Цикл @prog.CurrentCycleNumber · Силовых дней: @prog.CycleLength</p>
+            </div>
+            <div class="actions" style="margin:0;">
+                <label style="display:flex;align-items:center;gap:.4rem;">
+                    Дней в цикле:
+                    <input type="number" min="1" max="@prog.Workouts.Count" style="width:70px;" @bind="_cycleLength" />
+                </label>
+                <button class="small" @onclick="SaveCycleLengthAsync">Сохранить</button>
+            </div>
+        </div>
+
+        <div class="actions">
+            @for (int i = 0; i < prog.Workouts.Count; i++)
+            {
+                int d = i;
+                <button class="@(_selectedDay == d ? "selected" : "")" @onclick="() => _selectedDay = d">@prog.Workouts[d].Name</button>
+            }
+        </div>
+
+        <div class="actions">
+            <input @bind="_newDayName" placeholder="Новый тренировочный день" />
+            <button class="small" @onclick="AddDayAsync">+ Добавить день</button>
+        </div>
+
+        @if (prog.Workouts.Count > 0)
+        {
+            WorkoutPlan day = prog.Workouts[_selectedDay];
+            <h3>Упражнения дня «@day.Name»</h3>
+            <div class="list">
+                @for (int i = 0; i < day.Exercises.Count; i++)
+                {
+                    ExercisePlan ex = day.Exercises[i];
+                    int idx = i;
+                    <div>
+                        <div>
+                            <strong>@ex.Name</strong>
+                            @if (ex.UseSharedWeight) { <span class="badge" style="margin-left:.3rem;">общий вес</span> }
+                            @if (ex.PerDumbbell) { <span class="badge" style="margin-left:.3rem;">1 гант.</span> }
+                            @if (!string.IsNullOrWhiteSpace(ex.AlternateWithName)) { <span class="badge" style="margin-left:.3rem;">↔ @ex.AlternateWithName</span> }
+                            <div class="muted" style="font-size:.82rem;">@ex.Sets × @ex.MinReps–@ex.MaxReps · @ex.Weight кг · шаг @ex.Step · @ex.ProgressionMode</div>
+                        </div>
+                        <div class="actions" style="margin:0;">
+                            <button class="small" disabled="@(idx == 0)" @onclick="() => MoveExerciseAsync(idx, -1)">↑</button>
+                            <button class="small" disabled="@(idx >= day.Exercises.Count - 1)" @onclick="() => MoveExerciseAsync(idx, 1)">↓</button>
+                            <button class="small" @onclick="() => EditExercise(ex)">Изм.</button>
+                            <button class="small danger" @onclick="() => RemoveExerciseAsync(ex.Id)">×</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="panel">
+        <h2>@(_editId == null ? "Добавить упражнение" : "Редактировать упражнение")</h2>
+
+        <h3>Справочник упражнений</h3>
+        <div class="form-grid">
+            <label>Поиск <input @bind="_search" @bind:event="oninput" placeholder="Название..." /></label>
+            <label>Мышцы
+                <select @bind="_filterMuscle">
+                    <option value="">Все</option>
+                    @foreach (string m in AllExercises.Select(e => e.Muscles).Distinct())
+                    {
+                        <option value="@m">@m</option>
+                    }
+                </select>
+            </label>
+            <label>Оборудование
+                <select @bind="_filterEquip">
+                    <option value="">Любое</option>
+                    @foreach (string eq in AllExercises.Select(e => e.Equipment).Distinct())
+                    {
+                        <option value="@eq">@eq</option>
+                    }
+                </select>
+            </label>
+        </div>
+
+        <div class="actions" style="max-height:140px;overflow-y:auto;">
+            @foreach (ExerciseInfo ex in FilteredCatalog.Take(24))
+            {
+                <button class="small @(_draftName == ex.Name ? "selected" : "")" @onclick="() => PickCatalogExercise(ex)">@ex.Name</button>
+            }
+        </div>
+
+        <div class="form-grid" style="margin-top:.75rem;">
+            <label>Название <input @bind="_draftName" /></label>
+            <label>Ключ связи по циклу <input @bind="_canonicalKey" placeholder="Например: bench_press" /></label>
+            <label>Чередовать по циклам с <input @bind="_alternateWith" placeholder="Например: Трицепс" /></label>
+            <label>Группа суперсета <input @bind="_supersetGroup" placeholder="A / B" /></label>
+            <label>Подходы <input type="number" min="1" @bind="_draftSets" /></label>
+            <label>Мин. повт. <input type="number" min="1" @bind="_draftMin" /></label>
+            <label>Макс. повт. <input type="number" min="1" @bind="_draftMax" /></label>
+            <label>Вес, @State.Profile.Units <input type="number" min="0" step="0.5" @bind="_draftWeight" /></label>
+            <label>Шаг веса <input type="number" min="0.1" step="0.1" @bind="_draftStep" /></label>
+            <label>Прогрессия
+                <select @bind="_draftMode">
+                    <option value="double">Двойная</option>
+                    <option value="fixed">Фиксированный шаг</option>
+                    <option value="percent">Процентная</option>
+                    <option value="wave">Волнообразная</option>
+                    <option value="reps">Повторения</option>
+                    <option value="sets">Подходы</option>
+                    <option value="duration">Длительность</option>
+                    <option value="distance">Дистанция</option>
+                    <option value="manual">Ручная</option>
+                </select>
+            </label>
+            <label>Целевой RIR <input type="number" min="0" max="10" @bind="_draftRir" /></label>
+            <label>Отдых, сек <input type="number" min="0" step="15" @bind="_draftRest" /></label>
+            @if (_draftMode == "percent")
+            {
+                <label>Процент повышения, % <input type="number" min="0.1" step="0.5" @bind="_draftPercent" /></label>
+            }
+            @if (_draftMode == "sets")
+            {
+                <label>Максимум подходов <input type="number" min="1" @bind="_draftMaxSets" /></label>
+            }
+            @if (_draftMode == "duration")
+            {
+                <label>Цель, сек <input type="number" min="1" @bind="_draftDuration" /></label>
+                <label>Шаг, сек <input type="number" min="1" @bind="_draftDurationStep" /></label>
+            }
+            @if (_draftMode == "distance")
+            {
+                <label>Цель, м <input type="number" min="1" @bind="_draftDistance" /></label>
+                <label>Шаг, м <input type="number" min="1" @bind="_draftDistanceStep" /></label>
+            }
+            @if (_draftMode == "wave")
+            {
+                <label>Базовый вес волны <input type="number" min="0" step="0.5" @bind="_waveBase" /></label>
+                <label>Проценты через ; <input @bind="_waveText" placeholder="75;85;65" /></label>
+            }
+        </div>
+
+        <div class="checks">
+            <label><input type="checkbox" @bind="_useSharedWeight" /> Общий рабочий вес во всём цикле</label>
+            <label><input type="checkbox" @bind="_perDumbbell" /> Вес за одну гантель</label>
+            <label><input type="checkbox" @bind="_increaseAllowed" /> Разрешить автоповышение</label>
+        </div>
+
+        <details style="margin:.5rem 0;">
+            <summary class="muted" style="cursor:pointer;">Калькулятор стартового веса после перерыва</summary>
+            <div class="form-grid" style="margin-top:.5rem;">
+                <label>Исторический эталон <input type="number" min="0" step="0.5" @bind="_refWeight" /></label>
+                <label>Коэффициент (0.6 = 60%) <input type="number" min="0" max="1" step="0.05" @bind="_coef" /></label>
+            </div>
+            <button class="small" style="margin-top:.5rem;" @onclick="CalcStartingWeight">Рассчитать и подставить</button>
+        </details>
+
+        <div class="actions">
+            <button class="primary" @onclick="SaveExerciseAsync">Сохранить упражнение</button>
+            <button @onclick="ResetDraft">Очистить</button>
+        </div>
+        @if (!string.IsNullOrEmpty(_msg)) { <p class="badge ok">@_msg</p> }
+    </div>
+}
+
+<div class="panel">
+    <h2>Добавить своё упражнение в справочник</h2>
+    <div class="form-grid">
+        <label>Название <input @bind="_customName" /></label>
+        <label>Основные мышцы <input @bind="_customMuscles" placeholder="Грудь и трицепс" /></label>
+        <label>Оборудование <input @bind="_customEquip" placeholder="Гантели / тренажёр" /></label>
+        <label>Техника <input @bind="_customTech" /></label>
+    </div>
+    <button style="margin-top:.6rem;" @onclick="SaveCustomExerciseAsync">Добавить в справочник</button>
+</div>
+
+<AiProgramModal Visible="_showAiModal" OnClose="() => _showAiModal = false" />
+
+@code {
+    private bool _showAiModal;
+    private int _selectedDay, _cycleLength = 3;
+    private string _newDayName = "", _search = "", _filterMuscle = "", _filterEquip = "", _msg = "";
+
+    private Guid? _editId;
+    private string _draftName = "", _canonicalKey = "", _alternateWith = "", _supersetGroup = "", _draftMode = "double";
+    private int _draftSets = 3, _draftMin = 8, _draftMax = 12, _draftRest = 120, _draftMaxSets = 5, _draftDurationStep = 5;
+    private int? _draftRir = 2, _draftDuration;
+    private decimal _draftWeight, _draftStep = 2.5m, _refWeight, _coef = 0.6m, _draftPercent = 2.5m, _draftDistanceStep = 100m;
+    private decimal? _draftDistance, _waveBase;
+    private string _waveText = "75;85;65";
+    private bool _useSharedWeight = true, _perDumbbell, _increaseAllowed = true;
+
+    private string _customName = "", _customMuscles = "", _customEquip = "", _customTech = "";
+
+    protected override void OnInitialized()
+    {
+        if (State.Program != null) { _cycleLength = State.Program.CycleLength; }
+    }
+
+    private IReadOnlyList<ExerciseInfo> AllExercises => ExerciseCatalog.All(State.CustomExercises);
+
+    private IEnumerable<ExerciseInfo> FilteredCatalog => AllExercises.Where(e =>
+        (string.IsNullOrWhiteSpace(_search) || e.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)) &&
+        (string.IsNullOrWhiteSpace(_filterMuscle) || e.Muscles == _filterMuscle) &&
+        (string.IsNullOrWhiteSpace(_filterEquip) || e.Equipment == _filterEquip));
+
+    private void PickCatalogExercise(ExerciseInfo ex)
+    {
+        _draftName = ex.Name;
+        _canonicalKey = ex.Name.Trim().ToLowerInvariant();
+        _perDumbbell = ex.Equipment.Contains("Гантел", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task SaveCycleLengthAsync()
+    {
+        if (State.Program == null) { return; }
+        int len = Math.Clamp(_cycleLength, 1, Math.Max(1, State.Program.Workouts.Count));
+        await State.SaveProgramAsync(State.Program with { CycleLength = len, Version = State.Program.Version + 1 });
+        _msg = "Длина цикла обновлена.";
+    }
+
+    private async Task AddDayAsync()
+    {
+        if (State.Program == null || string.IsNullOrWhiteSpace(_newDayName)) { return; }
+        List<WorkoutPlan> days = State.Program.Workouts.ToList();
+        days.Add(new(Guid.NewGuid(), _newDayName.Trim(), new()));
+        await State.SaveProgramAsync(State.Program with { Workouts = days, Version = State.Program.Version + 1 });
+        _selectedDay = days.Count - 1;
+        _newDayName = "";
+    }
+
+    private async Task MoveExerciseAsync(int index, int delta)
+    {
+        if (State.Program == null) { return; }
+        List<WorkoutPlan> days = State.Program.Workouts.ToList();
+        WorkoutPlan day = days[_selectedDay];
+        List<ExercisePlan> list = day.Exercises.ToList();
+        int target = index + delta;
+        if (target < 0 || target >= list.Count) { return; }
+        (list[index], list[target]) = (list[target], list[index]);
+        days[_selectedDay] = day with { Exercises = list };
+        await State.SaveProgramAsync(State.Program with { Workouts = days, Version = State.Program.Version + 1 });
+    }
+
+    private void EditExercise(ExercisePlan ex)
+    {
+        _editId = ex.Id;
+        _draftName = ex.Name;
+        _canonicalKey = ex.CanonicalKey ?? "";
+        _alternateWith = ex.AlternateWithName ?? "";
+        _supersetGroup = ex.SupersetGroup ?? "";
+        _draftSets = ex.Sets;
+        _draftMin = ex.MinReps;
+        _draftMax = ex.MaxReps;
+        _draftWeight = ex.Weight;
+        _draftStep = ex.Step;
+        _draftMode = ex.ProgressionMode;
+        _draftRir = ex.TargetRir;
+        _draftRest = ex.RestSeconds;
+        _useSharedWeight = ex.UseSharedWeight;
+        _perDumbbell = ex.PerDumbbell;
+        _increaseAllowed = ex.IncreaseAllowed;
+        _draftPercent = ex.ProgressionPercent;
+        _draftMaxSets = ex.MaxSets;
+        _draftDuration = ex.TargetDurationSeconds;
+        _draftDurationStep = ex.DurationStep;
+        _draftDistance = ex.TargetDistance;
+        _draftDistanceStep = ex.DistanceStep;
+        _waveBase = ex.WaveBaseWeight;
+        _waveText = ex.WavePercentages != null ? string.Join(";", ex.WavePercentages) : "75;85;65";
+    }
+
+    private void ResetDraft()
+    {
+        _editId = null; _draftName = ""; _canonicalKey = ""; _alternateWith = ""; _supersetGroup = "";
+        _draftSets = 3; _draftMin = 8; _draftMax = 12; _draftWeight = 0; _draftStep = 2.5m;
+        _draftMode = "double"; _draftRir = 2; _draftRest = 120;
+        _useSharedWeight = true; _perDumbbell = false; _increaseAllowed = true;
+        _draftPercent = 2.5m; _draftMaxSets = 5; _draftDuration = null; _draftDurationStep = 5;
+        _draftDistance = null; _draftDistanceStep = 100m; _waveBase = null; _waveText = "75;85;65";
+    }
+
+    private void CalcStartingWeight()
+    {
+        if (_refWeight >= 0 && _coef is >= 0 and <= 1 && _draftStep > 0)
+        {
+            _draftWeight = Progression.StartingWeight(_refWeight, _coef, _draftStep);
+        }
+    }
+
+    private async Task SaveExerciseAsync()
+    {
+        if (State.Program == null || string.IsNullOrWhiteSpace(_draftName) || _draftSets < 1 || _draftMin < 1 || _draftMax < _draftMin || _draftWeight < 0 || _draftStep <= 0)
+        {
+            _msg = "Проверьте корректность параметров.";
+            return;
+        }
+        List<WorkoutPlan> days = State.Program.Workouts.ToList();
+        WorkoutPlan day = days[_selectedDay];
+        List<ExercisePlan> list = day.Exercises.ToList();
+
+        List<decimal>? wavePcts = null;
+        if (_draftMode == "wave")
+        {
+            wavePcts = _waveText.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(s => decimal.TryParse(s.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture, out decimal v) ? v : 0m)
+                .Where(v => v > 0)
+                .ToList();
+            if (_waveBase is not > 0 || wavePcts.Count == 0) { _msg = "Укажите базовый вес и проценты волны."; return; }
+        }
+
+        ExercisePlan ex = new(
+            _editId ?? Guid.NewGuid(),
+            _draftName.Trim(),
+            _draftSets,
+            _draftMin,
+            _draftMax,
+            _draftWeight,
+            _draftStep,
+            _draftRir,
+            _draftRest,
+            _increaseAllowed,
+            _draftMode,
+            ProgressionPercent: _draftPercent,
+            MaxSets: _draftMaxSets,
+            TargetDurationSeconds: _draftDuration,
+            TargetDistance: _draftDistance,
+            DurationStep: _draftDurationStep,
+            DistanceStep: _draftDistanceStep,
+            WaveBaseWeight: _waveBase,
+            WavePercentages: wavePcts,
+            CanonicalKey: string.IsNullOrWhiteSpace(_canonicalKey) ? _draftName.Trim().ToLowerInvariant() : _canonicalKey.Trim().ToLowerInvariant(),
+            UseSharedWeight: _useSharedWeight,
+            PerDumbbell: _perDumbbell,
+            SupersetGroup: string.IsNullOrWhiteSpace(_supersetGroup) ? null : _supersetGroup.Trim(),
+            AlternateWithName: string.IsNullOrWhiteSpace(_alternateWith) ? null : _alternateWith.Trim());
+
+        int idx = list.FindIndex(x => x.Id == ex.Id);
+        if (idx < 0) { list.Add(ex); } else { list[idx] = ex; }
+
+        days[_selectedDay] = day with { Exercises = list };
+        await State.SaveProgramAsync(State.Program with { Workouts = days, Version = State.Program.Version + 1 });
+        _msg = "Упражнение сохранено (новая версия программы).";
+        ResetDraft();
+    }
+
+    private async Task RemoveExerciseAsync(Guid id)
+    {
+        if (State.Program == null) { return; }
+        List<WorkoutPlan> days = State.Program.Workouts.ToList();
+        WorkoutPlan day = days[_selectedDay];
+        days[_selectedDay] = day with { Exercises = day.Exercises.Where(x => x.Id != id).ToList() };
+        await State.SaveProgramAsync(State.Program with { Workouts = days, Version = State.Program.Version + 1 });
+    }
+
+    private async Task SaveCustomExerciseAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_customName)) { return; }
+        await State.SaveCustomExerciseAsync(new ExerciseInfo(
+            _customName.Trim(),
+            string.IsNullOrWhiteSpace(_customMuscles) ? "Не указано" : _customMuscles.Trim(),
+            string.IsNullOrWhiteSpace(_customEquip) ? "Не указано" : _customEquip.Trim(),
+            "Пользовательское",
+            Technique: string.IsNullOrWhiteSpace(_customTech) ? null : _customTech.Trim(),
+            IsCustom: true));
+        _customName = _customMuscles = _customEquip = _customTech = "";
+        _msg = "Упражнение добавлено в справочник.";
+    }
+}

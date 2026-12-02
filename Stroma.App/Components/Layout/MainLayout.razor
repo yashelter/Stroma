@@ -1,0 +1,100 @@
+@inherits LayoutComponentBase
+@inject SportAppState State
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="shell">
+    @if (State.Section != "Тренировка" && State.Section != "Онбординг")
+    {
+        <header>
+            <strong class="brand">STROMA<span> / ДНЕВНИК</span></strong>
+            <div class="actions" style="margin:0;">
+                <button class="quiet small" @onclick="CycleThemeAsync" title="Переключить тему">
+                    ◐ @ThemeLabel
+                </button>
+            </div>
+        </header>
+
+        @if (State.ActiveWorkout != null)
+        {
+            <div class="resume-bar">
+                <span>Активная тренировка: <strong>@State.ActiveWorkout.Plan.Name</strong> (@State.ActiveWorkout.Sets.Count подх.)</span>
+                <button class="primary small" @onclick='() => { State.Section = "Тренировка"; State.Notify(); }'>Вернуться →</button>
+            </div>
+        }
+
+        <nav class="top-nav" aria-label="Разделы">
+            @foreach (string sec in Sections)
+            {
+                <button class="@(State.Section == sec ? "selected" : "")"
+                        @onclick="() => { State.Section = sec; State.Notify(); }">
+                    @sec
+                </button>
+            }
+        </nav>
+    }
+
+    <main class="@(State.Section == "Тренировка" ? "training-main" : "")">
+        @Body
+    </main>
+</div>
+
+@code {
+    private static readonly string[] Sections = ["Сегодня", "Программа", "История", "Прогресс", "Профиль"];
+
+    private string ThemeLabel => State.Profile.Theme switch
+    {
+        "light" => "Светлая",
+        "dark" => "Тёмная",
+        _ => "Система"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.StateChanged += OnStateChanged;
+        await State.InitializeAsync();
+        await ApplyThemeAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await ApplyThemeAsync();
+        }
+    }
+
+    private async void OnStateChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await ApplyThemeAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task CycleThemeAsync()
+    {
+        string next = State.Profile.Theme switch
+        {
+            "system" => "light",
+            "light" => "dark",
+            _ => "system"
+        };
+        await State.SetThemeAsync(next);
+    }
+
+    private async Task ApplyThemeAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("sportUi.setTheme", State.EffectiveTheme);
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        State.StateChanged -= OnStateChanged;
+    }
+}

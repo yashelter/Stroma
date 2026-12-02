@@ -1,0 +1,10 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="Stroma.App/Stroma.App.csproj" />
+  <Project Path="Stroma.Core/Stroma.Core.csproj" />
+  <Project Path="Stroma.Tests/Stroma.Tests.csproj" />
+</Solution>

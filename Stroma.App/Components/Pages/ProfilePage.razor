@@ -1,0 +1,158 @@
+@inject SportAppState State
+@inject IPlatformBridge Platform
+
+<p class="eyebrow">НАСТРОЙКИ И ЭКСПОРТ</p>
+<h1>Профиль</h1>
+
+<div class="panel">
+    <h2>Личные параметры</h2>
+    <div class="form-grid">
+        <label>Имя <input @bind="_name" /></label>
+        <label>Возраст <input type="number" min="1" max="120" @bind="_age" /></label>
+        <label>Рост, см <input type="number" min="50" max="250" step="0.5" @bind="_height" /></label>
+        <label>Масса тела, @State.Profile.Units <input type="number" min="20" max="300" step="0.1" @bind="_weight" /></label>
+        <label>Талия, см <input type="number" min="30" max="250" step="0.5" @bind="_waist" /></label>
+        <label>Цель <input @bind="_goal" /></label>
+        <label>Оборудование <input @bind="_equipment" /></label>
+        <label>Ограничения <input @bind="_limitations" /></label>
+        <label>Цель ккал <input type="number" min="0" @bind="_targetCalories" /></label>
+        <label>Цель белка, г <input type="number" min="0" @bind="_targetProtein" /></label>
+        <label>Единицы
+            <select @bind="_units">
+                <option value="kg">Кг / см</option>
+                <option value="lb">Фунты / см</option>
+            </select>
+        </label>
+        <label>Неделя адаптации
+            <select @bind="_adaptationWeek">
+                <option value="">Выключена</option>
+                <option value="1">1 · 1 подход, RIR 4–5</option>
+                <option value="2">2 · до 2 подходов, RIR 3–4</option>
+                <option value="3">3 · до 2 подходов, RIR 2–3</option>
+                <option value="4">4 · по программе, RIR 2–3</option>
+            </select>
+        </label>
+    </div>
+
+    <div class="checks">
+        <label><input type="checkbox" @bind="_nutritionEnabled" /> Показывать раздел «Питание»</label>
+    </div>
+
+    <h3>Показатели на экране «Сегодня»</h3>
+    <div class="checks">
+        <label><input type="checkbox" @bind="_showWeightMetric" /> Средний вес</label>
+        <label><input type="checkbox" @bind="_showWorkoutsMetric" /> Тренировки за неделю</label>
+        <label><input type="checkbox" @bind="_showCaloriesMetric" /> Цель ккал</label>
+        <label><input type="checkbox" @bind="_showProteinMetric" /> Цель белка</label>
+        <label><input type="checkbox" @bind="_showSwimmingMetric" /> Плавание</label>
+    </div>
+
+    <button class="primary" @onclick="SaveAsync">Сохранить профиль</button>
+    @if (!string.IsNullOrEmpty(_status)) { <p class="badge ok" style="margin-top:.5rem;">@_status</p> }
+</div>
+
+<div class="panel">
+    <h2>Анализ в ChatGPT и экспорт</h2>
+    <p class="muted">Все данные хранятся в локальной базе SQLite на устройстве.</p>
+    <div class="actions">
+        <button class="primary" @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
+        <button @onclick="() => State.ShareXlsxExportAsync()">Экспорт Excel (.xlsx)</button>
+        <button @onclick="() => State.ShareJsonBackupAsync()">Полный бэкап (.json)</button>
+        <button @onclick="ImportBackupAsync">Восстановить из .json</button>
+    </div>
+</div>
+
+<div class="panel">
+    <h2>Управление данными</h2>
+    <div class="actions">
+        <button class="danger" @onclick="() => _confirmReset = true">Удалить все данные</button>
+    </div>
+    @if (_confirmReset)
+    {
+        <p class="muted">Все программы, история тренировок, замеры и настройки будут удалены с устройства без возможности восстановления.</p>
+        <div class="actions">
+            <button class="danger" @onclick="ConfirmDeleteAsync">Да, удалить всё</button>
+            <button class="quiet" @onclick="() => _confirmReset = false">Отмена</button>
+        </div>
+    }
+</div>
+
+<ChatGptAnalysisModal Visible="_showAnalysis" OnClose="() => _showAnalysis = false" />
+
+@code {
+    private string _name = "", _goal = "", _equipment = "", _limitations = "", _units = "kg", _status = "";
+    private int? _age, _targetCalories, _targetProtein, _adaptationWeek;
+    private decimal? _height, _weight, _waist;
+    private bool _nutritionEnabled = true, _confirmReset, _showAnalysis;
+    private bool _showWeightMetric = true, _showWorkoutsMetric = true, _showCaloriesMetric = true, _showProteinMetric = true, _showSwimmingMetric = true;
+
+    protected override void OnInitialized()
+    {
+        ProfileInput p = State.Profile;
+        _name = p.Name;
+        _age = p.Age;
+        _height = p.Height;
+        _weight = p.Weight;
+        _waist = p.Waist;
+        _goal = p.Goal;
+        _equipment = p.Equipment ?? "";
+        _limitations = p.Limitations ?? "";
+        _targetCalories = p.TargetCalories;
+        _targetProtein = p.TargetProtein;
+        _units = p.Units;
+        _adaptationWeek = p.AdaptationWeek;
+        _nutritionEnabled = p.NutritionEnabled;
+        string vis = p.VisibleTodayMetrics ?? "";
+        _showWeightMetric = vis.Contains("weight", StringComparison.OrdinalIgnoreCase);
+        _showWorkoutsMetric = vis.Contains("workouts", StringComparison.OrdinalIgnoreCase);
+        _showCaloriesMetric = vis.Contains("calories", StringComparison.OrdinalIgnoreCase);
+        _showProteinMetric = vis.Contains("protein", StringComparison.OrdinalIgnoreCase);
+        _showSwimmingMetric = vis.Contains("swimming", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task SaveAsync()
+    {
+        List<string> metrics = new();
+        if (_showWeightMetric) metrics.Add("weight");
+        if (_showWorkoutsMetric) metrics.Add("workouts");
+        if (_showCaloriesMetric) metrics.Add("calories");
+        if (_showProteinMetric) metrics.Add("protein");
+        if (_showSwimmingMetric) metrics.Add("swimming");
+
+        await State.SaveProfileAsync(State.Profile with
+        {
+            Name = _name.Trim(),
+            Age = _age,
+            Height = _height,
+            Weight = _weight,
+            Waist = _waist,
+            Goal = _goal.Trim(),
+            Equipment = _equipment.Trim(),
+            Limitations = _limitations.Trim(),
+            TargetCalories = _targetCalories,
+            TargetProtein = _targetProtein,
+            Units = _units,
+            AdaptationWeek = _adaptationWeek,
+            AdaptationWeekStartedAt = _adaptationWeek != State.Profile.AdaptationWeek
+                ? (_adaptationWeek.HasValue ? DateTimeOffset.UtcNow : null)
+                : State.Profile.AdaptationWeekStartedAt,
+            NutritionEnabled = _nutritionEnabled,
+            VisibleTodayMetrics = string.Join(",", metrics)
+        });
+        _status = "Профиль сохранён.";
+    }
+
+    private async Task ImportBackupAsync()
+    {
+        string? json = await Platform.PickTextFileAsync();
+        if (string.IsNullOrWhiteSpace(json)) { return; }
+        bool ok = await State.ImportJsonBackupAsync(json);
+        _status = ok ? "Бэкап успешно восстановлен." : "Ошибка чтения JSON-бэкапа.";
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        await State.DeleteAllDataAsync();
+        _confirmReset = false;
+    }
+}

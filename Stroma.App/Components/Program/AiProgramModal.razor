@@ -1,0 +1,114 @@
+@inject SportAppState State
+@inject IPlatformBridge Platform
+
+@if (Visible)
+{
+    <div class="modal-backdrop" @onclick="Close">
+        <div class="modal-card" @onclick:stopPropagation="true">
+            <p class="eyebrow">ПРОГРАММА ЧЕРЕЗ ИИ</p>
+            <h2>Экспорт и импорт для ИИ</h2>
+
+            <div class="actions">
+                <button class="primary small" @onclick="CopyExportPromptAsync">Скопировать программу + инструкцию для ИИ</button>
+                <button class="small" @onclick="PickFileAsync">Загрузить из файла (.json)</button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_copyStatus))
+            {
+                <p class="badge ok">@_copyStatus</p>
+            }
+
+            <label style="display:block; margin-top:.75rem;">
+                Вставьте JSON (или ответ ИИ с блоком ```json ... ```)
+                <textarea rows="8" @bind="_rawInput" placeholder='{"name": "...", "workouts": [...]}'></textarea>
+            </label>
+
+            <div class="actions">
+                <button class="primary" @onclick="PreviewImport">Проверить и показать предпросмотр</button>
+                <button class="quiet" @onclick="Close">Закрыть</button>
+            </div>
+
+            @if (_errors.Count > 0)
+            {
+                <div class="panel" style="border-color:var(--danger); background:var(--danger-soft);">
+                    <strong>Ошибки формата:</strong>
+                    <ul style="margin:.4rem 0 0; padding-left:1.2rem;">
+                        @foreach (string err in _errors)
+                        {
+                            <li>@err</li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            @if (_preview != null)
+            {
+                <div class="panel" style="border-color:var(--success);">
+                    <p class="eyebrow">ПРЕДПРОСМОТР ПРОГРАММЫ</p>
+                    <h3>@_preview.Name</h3>
+                    <p class="muted">Силовых дней в цикле: @_preview.CycleLength · Всего дней: @_preview.Workouts.Count</p>
+                    @foreach (WorkoutPlan day in _preview.Workouts)
+                    {
+                        <p style="margin:.35rem 0;">
+                            <strong>@day.Name:</strong>
+                            @string.Join(", ", day.Exercises.Select(e => $"{e.Name} ({e.Sets}×{e.MinReps}–{e.MaxReps}, {e.Weight} кг)"))
+                        </p>
+                    }
+                    <div class="actions">
+                        <button class="primary" @onclick="ConfirmImportAsync">Подтвердить и активировать программу</button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string _rawInput = "";
+    private string _copyStatus = "";
+    private List<string> _errors = new();
+    private ProgramDocument? _preview;
+
+    private async Task CopyExportPromptAsync()
+    {
+        string text = AiProgramCodec.ExportProgramWithInstructions(State.Program, State.Profile);
+        await Platform.CopyToClipboardAsync(text);
+        _copyStatus = "Промпт со схемой и текущей программой скопирован!";
+    }
+
+    private async Task PickFileAsync()
+    {
+        string? content = await Platform.PickTextFileAsync();
+        if (!string.IsNullOrWhiteSpace(content))
+        {
+            _rawInput = content;
+            PreviewImport();
+        }
+    }
+
+    private void PreviewImport()
+    {
+        _errors.Clear();
+        (_preview, _errors) = AiProgramCodec.ParseAndValidate(_rawInput);
+    }
+
+    private async Task ConfirmImportAsync()
+    {
+        if (_preview == null) { return; }
+        ProgramDocument next = _preview with { Version = (State.Program?.Id == _preview.Id ? State.Program.Version + 1 : 1) };
+        await State.SaveProgramAsync(next);
+        _preview = null;
+        _rawInput = "";
+        await Close();
+    }
+
+    private async Task Close()
+    {
+        _copyStatus = "";
+        _errors.Clear();
+        await OnClose.InvokeAsync();
+    }
+}

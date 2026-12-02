@@ -1,0 +1,146 @@
+@inject SportAppState State
+
+@{
+    WorkoutDocument workout = State.LastCompleted!;
+    int durationMin = Math.Max(0, (int)((workout.CompletedAt ?? DateTimeOffset.UtcNow) - workout.StartedAt).TotalMinutes);
+    int workingSets = workout.Sets.Count(s => !s.Warmup);
+    decimal volume = workout.Sets.Where(s => !s.Warmup).Sum(s => s.Weight * s.Reps);
+
+    WorkoutDocument? prevSame = State.History
+        .Where(w => w.CompletedAt != null && w.Id != workout.Id && w.Plan.Name == workout.Plan.Name && w.StartedAt < workout.StartedAt)
+        .OrderByDescending(w => w.StartedAt)
+        .FirstOrDefault();
+    decimal? prevVolume = prevSame?.Sets.Where(s => !s.Warmup).Sum(s => s.Weight * s.Reps);
+}
+
+<p class="eyebrow">ТРЕНИРОВКА СОХРАНЕНА · ЦИКЛ @workout.CycleNumber</p>
+<h1>Итоги</h1>
+
+<div class="metrics-grid">
+    <div class="metric-box">
+        <small>Длительность</small>
+        <strong>@durationMin мин</strong>
+    </div>
+    <div class="metric-box">
+        <small>Рабочих подходов</small>
+        <strong>@workingSets</strong>
+    </div>
+    <div class="metric-box">
+        <small>Тоннаж</small>
+        <strong>@volume.ToString("0.#") @State.Profile.Units</strong>
+    </div>
+    @if (prevVolume.HasValue)
+    {
+        decimal diff = volume - prevVolume.Value;
+        <div class="metric-box">
+            <small>К прошлому разу</small>
+            <strong>@(diff >= 0 ? "+" : "")@diff.ToString("0.#") @State.Profile.Units</strong>
+        </div>
+    }
+</div>
+
+<div class="panel">
+    <h2>Рекомендации на следующий раз</h2>
+    <p class="muted">При нажатии «Принять» вес автоматически обновится во всех днях цикла с общим весом.</p>
+
+    @foreach (ExercisePlan item in workout.Plan.Exercises)
+    {
+        IReadOnlyCollection<SetInput>? prevSets = State.History
+            .Where(w => w.CompletedAt != null && w.Id != workout.Id && w.StartedAt < workout.StartedAt && w.Sets.Any(s => s.ExerciseId == item.Id))
+            .OrderByDescending(w => w.StartedAt)
+            .Select(w => (IReadOnlyCollection<SetInput>)w.Sets)
+            .FirstOrDefault();
+
+        Recommendation rec = Progression.Recommend(item, workout.Sets, prevSets);
+        bool applied = _appliedIds.Contains(item.Id);
+
+        <div class="list-row" style="padding:.75rem 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;">
+            <div>
+                <strong>@item.Name</strong>: <span class="badge @(rec.RequiresReview ? "warn" : "ok")">@RecText(rec)</span>
+                <div class="muted" style="font-size:.85rem;">@rec.Reason</div>
+            </div>
+            <div>
+                @if (applied)
+                {
+                    <span class="badge ok">Принято</span>
+                }
+                else if (!rec.RequiresReview)
+                {
+                    <button class="small primary" @onclick="() => ApplyAsync(item.Id, rec)">Принять</button>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@if (State.Profile.AdaptationWeek.HasValue)
+{
+    <div class="panel">
+        <h2>Фаза адаптации · неделя @State.Profile.AdaptationWeek</h2>
+        <p class="muted">При нормальном восстановлении и выполнении недельного плана можно перейти на следующий этап.</p>
+        <div class="actions">
+            <button @onclick="RepeatAdaptationAsync">Повторить эту неделю</button>
+            <button class="primary" @onclick="AdvanceAdaptationAsync">Перейти к следующей неделе</button>
+        </div>
+    </div>
+}
+
+<div class="panel">
+    <label>Комментарий к тренировке
+        <textarea rows="2" @bind="_notes" placeholder="Как прошло занятие, самочувствие..."></textarea>
+    </label>
+    <button class="small" @onclick="SaveNotesAsync">Сохранить комментарий</button>
+</div>
+
+<div class="actions">
+    <button class="primary" @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
+    <button @onclick='() => { State.Section = "История"; State.Notify(); }'>Редактировать в истории</button>
+    <button @onclick='() => { State.Section = "Сегодня"; State.Notify(); }'>Готово</button>
+</div>
+
+<ChatGptAnalysisModal Visible="_showAnalysis" FocusWorkout="workout" OnClose="() => _showAnalysis = false" />
+
+@code {
+    private readonly HashSet<Guid> _appliedIds = new();
+    private string _notes = "";
+    private bool _showAnalysis;
+
+    protected override void OnInitialized()
+    {
+        _notes = State.LastCompleted?.Notes ?? "";
+    }
+
+    private async Task ApplyAsync(Guid exId, Recommendation rec)
+    {
+        await State.ApplyRecommendationAsync(exId, rec);
+        _appliedIds.Add(exId);
+    }
+
+    private async Task SaveNotesAsync()
+    {
+        if (State.LastCompleted == null) { return; }
+        await State.SaveWorkoutNotesAsync(State.LastCompleted.Id, _notes);
+    }
+
+    private async Task RepeatAdaptationAsync()
+    {
+        await State.SaveProfileAsync(State.Profile with { AdaptationWeekStartedAt = DateTimeOffset.UtcNow });
+    }
+
+    private async Task AdvanceAdaptationAsync()
+    {
+        int? next = State.Profile.AdaptationWeek == 4 ? null : State.Profile.AdaptationWeek + 1;
+        await State.SaveProfileAsync(State.Profile with
+        {
+            AdaptationWeek = next,
+            AdaptationWeekStartedAt = next.HasValue ? DateTimeOffset.UtcNow : null
+        });
+    }
+
+    private string RecText(Recommendation r) =>
+        r.DurationSeconds.HasValue ? $"{r.DurationSeconds} с" :
+        r.Distance.HasValue ? $"{r.Distance} м" :
+        r.Reps.HasValue ? $"{r.Reps} повт." :
+        r.Sets.HasValue ? $"{r.Sets} подх." :
+        $"{r.Weight} {State.Profile.Units}";
+}

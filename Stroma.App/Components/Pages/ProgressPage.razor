@@ -1,0 +1,258 @@
+@inject SportAppState State
+
+<p class="eyebrow">АНАЛИТИКА И ЗАМЕРЫ</p>
+<h1>Прогресс</h1>
+
+<div class="panel">
+    <div class="actions" style="justify-content:space-between;align-items:center;margin:0;">
+        <label style="display:flex;align-items:center;gap:.5rem;">
+            Период:
+            <select @bind="_period">
+                <option value="week">Неделя</option>
+                <option value="month">Месяц</option>
+                <option value="three">3 месяца</option>
+                <option value="six">Полгода</option>
+                <option value="year">Год</option>
+                <option value="all">Всё время</option>
+                <option value="custom">Произвольный</option>
+            </select>
+        </label>
+        <button class="primary small" @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
+    </div>
+
+    @if (_period == "custom")
+    {
+        <div class="form-grid" style="margin-top:.6rem;">
+            <label>С <input type="date" @bind="_from" /></label>
+            <label>По <input type="date" @bind="_to" /></label>
+        </div>
+    }
+</div>
+
+<div class="metrics-grid">
+    <div class="metric-box">
+        <small>Тренировок</small>
+        <strong>@PeriodWorkouts.Count</strong>
+    </div>
+    <div class="metric-box">
+        <small>Тоннаж</small>
+        <strong>@PeriodWorkouts.SelectMany(w => w.Sets).Where(s => !s.Warmup).Sum(s => s.Weight * s.Reps).ToString("0") @State.Profile.Units</strong>
+    </div>
+    <div class="metric-box">
+        <small>Кардио / плавание</small>
+        <strong>@State.Cardio.Where(c => InPeriod(c.At)).Sum(c => c.Minutes) мин</strong>
+    </div>
+    <div class="metric-box">
+        <small>WHtR (талия/рост)</small>
+        <strong>@(CurrentWhtr?.ToString("0.00") ?? "—")</strong>
+    </div>
+</div>
+
+<div class="panel">
+    <h2>Календарь посещений</h2>
+    <div class="calendar">
+        @foreach (DateTime d in CalendarDays())
+        {
+            int count = State.History.Count(w => w.CompletedAt != null && w.StartedAt.ToLocalTime().Date == d);
+            <div class="@(count > 0 ? "attended" : "")" title="@d.ToString("dd.MM.yyyy"): @count">@d.Day</div>
+        }
+    </div>
+</div>
+
+<div class="panel">
+    <h2>Недельный рабочий объём</h2>
+    <WeeklyVolumeChart Values="ProgressAnalytics.WeeklyWorkingVolume(State.History, PeriodStart, PeriodEnd)" />
+</div>
+
+@{
+    IReadOnlyList<MuscleVolumeStat> muscles = ProgressAnalytics.MuscleDistribution(State.History, PeriodStart, PeriodEnd, State.CustomExercises);
+    int maxMuscle = Math.Max(1, muscles.Select(m => m.DirectSets + m.IndirectSets).DefaultIfEmpty(1).Max());
+}
+<div class="panel">
+    <h2>Подходы по мышечным группам</h2>
+    <p class="muted">Тёмный — прямые подходы, светлый — косвенные.</p>
+    @if (muscles.Count == 0)
+    {
+        <p class="muted">Нет данных за выбранный период.</p>
+    }
+    else
+    {
+        @foreach (MuscleVolumeStat m in muscles)
+        {
+            int directPct = (int)Math.Round(m.DirectSets * 100.0 / maxMuscle);
+            int indirectPct = (int)Math.Round(m.IndirectSets * 100.0 / maxMuscle);
+            <div class="muscle-bar">
+                <div style="display:flex;justify-content:space-between;font-size:.85rem;">
+                    <strong>@m.MuscleGroup</strong>
+                    <span class="muted">@m.DirectSets прям. + @m.IndirectSets косв.</span>
+                </div>
+                <div class="muscle-track">
+                    <div class="muscle-direct" style="width:@(directPct)%"></div>
+                    <div class="muscle-indirect" style="width:@(indirectPct)%"></div>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+<div class="panel">
+    <h2>Прогресс упражнения</h2>
+    <label>Упражнение
+        <select @bind="_exerciseName">
+            <option value="">Выберите упражнение</option>
+            @foreach (string name in ExerciseNames)
+            {
+                <option value="@name">@name</option>
+            }
+        </select>
+    </label>
+    @if (!string.IsNullOrWhiteSpace(_exerciseName))
+    {
+        <SeriesChart Title="Рабочий вес" Values='ExerciseSeries("weight")' />
+        <SeriesChart Title="Объём" Values='ExerciseSeries("volume")' />
+        <SeriesChart Title="Оценка 1ПМ (расчётная)" Values="ProgressAnalytics.EstimatedOneRepMax(State.History, _exerciseName, PeriodStart, PeriodEnd)" />
+    }
+</div>
+
+<div class="panel">
+    <h2>Тело и замеры</h2>
+    <SeriesChart Title="Масса тела" Values="ProgressAnalytics.Measurements(State.Measurements, true, PeriodStart, PeriodEnd)" />
+    <SeriesChart Title="Скользящее среднее (7 дн.)" Values="ProgressAnalytics.RollingWeight(State.Measurements, PeriodStart, PeriodEnd)" />
+    <SeriesChart Title="Талия, см" Values="ProgressAnalytics.Measurements(State.Measurements, false, PeriodStart, PeriodEnd)" />
+    @if (State.Measurements.Any(m => m.Chest.HasValue))
+    {
+        <SeriesChart Title="Грудь, см" Values="ProgressAnalytics.MeasurementField(State.Measurements, m => m.Chest, PeriodStart, PeriodEnd)" />
+    }
+    @if (State.Measurements.Any(m => m.Shoulders.HasValue))
+    {
+        <SeriesChart Title="Плечи, см" Values="ProgressAnalytics.MeasurementField(State.Measurements, m => m.Shoulders, PeriodStart, PeriodEnd)" />
+    }
+    @if (State.Measurements.Any(m => m.Arms.HasValue))
+    {
+        <SeriesChart Title="Руки, см" Values="ProgressAnalytics.MeasurementField(State.Measurements, m => m.Arms, PeriodStart, PeriodEnd)" />
+    }
+    @if (State.Measurements.Any(m => m.Thigh.HasValue))
+    {
+        <SeriesChart Title="Бедро, см" Values="ProgressAnalytics.MeasurementField(State.Measurements, m => m.Thigh, PeriodStart, PeriodEnd)" />
+    }
+
+    <h3>Добавить замер</h3>
+    <div class="form-grid">
+        <label>Вес, @State.Profile.Units <input type="number" min="0" step="0.1" @bind="_weight" /></label>
+        <label>Талия, см <input type="number" min="0" step="0.1" @bind="_waist" /></label>
+        <label>Грудь, см <input type="number" min="0" step="0.1" @bind="_chest" /></label>
+        <label>Плечи, см <input type="number" min="0" step="0.1" @bind="_shoulders" /></label>
+        <label>Руки, см <input type="number" min="0" step="0.1" @bind="_arms" /></label>
+        <label>Бедро, см <input type="number" min="0" step="0.1" @bind="_thigh" /></label>
+    </div>
+    <button style="margin-top:.6rem;" @onclick="SaveMeasurementAsync">Сохранить замеры</button>
+</div>
+
+@if (State.Profile.NutritionEnabled)
+{
+    CalorieRecommendation calRec = ProgressAnalytics.RecommendCalories(State.Profile, State.Measurements, State.Nutrition);
+    <div class="panel">
+        <h2>Питание и восстановление</h2>
+        <p class="badge @(calRec.HasEnoughData ? "ok" : "")">@calRec.Reason</p>
+        @if (calRec.HasEnoughData && calRec.SuggestedCalories.HasValue && calRec.SuggestedCalories != State.Profile.TargetCalories)
+        {
+            <div class="actions">
+                <button class="small primary" @onclick="() => AcceptCaloriesAsync(calRec.SuggestedCalories.Value)">Принять цель @calRec.SuggestedCalories ккал</button>
+            </div>
+        }
+        <div class="form-grid" style="margin-top:.6rem;">
+            <label>Калории <input type="number" min="0" @bind="_calories" /></label>
+            <label>Белки, г <input type="number" min="0" @bind="_protein" /></label>
+            <label>Жиры, г <input type="number" min="0" @bind="_fat" /></label>
+            <label>Углеводы, г <input type="number" min="0" @bind="_carbs" /></label>
+            <label>Сон, ч <input type="number" min="0" max="24" step="0.5" @bind="_sleep" /></label>
+            <label>Усталость (0–10) <input type="number" min="0" max="10" @bind="_fatigue" /></label>
+            <label>Самочувствие <input @bind="_wellbeing" /></label>
+        </div>
+        <button style="margin-top:.6rem;" @onclick="SaveNutritionAsync">Сохранить запись</button>
+    </div>
+}
+
+<ChatGptAnalysisModal Visible="_showAnalysis" OnClose="() => _showAnalysis = false" />
+
+@code {
+    private string _period = "month", _exerciseName = "", _wellbeing = "";
+    private DateTime? _from, _to;
+    private bool _showAnalysis;
+    private decimal? _weight, _waist, _chest, _shoulders, _arms, _thigh, _protein, _fat, _carbs, _sleep;
+    private int? _calories, _fatigue;
+
+    private DateTime PeriodEnd => _period == "custom" ? (_to ?? DateTime.Today).Date : DateTime.Today;
+    private DateTime PeriodStart => _period switch
+    {
+        "week" => PeriodEnd.AddDays(-6),
+        "month" => PeriodEnd.AddMonths(-1).AddDays(1),
+        "three" => PeriodEnd.AddMonths(-3).AddDays(1),
+        "six" => PeriodEnd.AddMonths(-6).AddDays(1),
+        "year" => PeriodEnd.AddYears(-1).AddDays(1),
+        "custom" => (_from ?? PeriodEnd.AddMonths(-1)).Date,
+        _ => DateTime.MinValue
+    };
+
+    private bool InPeriod(DateTimeOffset at)
+    {
+        DateTime d = at.ToLocalTime().Date;
+        return d >= PeriodStart && d <= PeriodEnd;
+    }
+
+    private List<WorkoutDocument> PeriodWorkouts => State.History.Where(w => w.CompletedAt != null && InPeriod(w.StartedAt)).ToList();
+
+    private IEnumerable<string> ExerciseNames => State.History.SelectMany(w => w.Plan.Exercises).Select(e => e.Name).Distinct().OrderBy(x => x);
+
+    private decimal? CurrentWhtr
+    {
+        get
+        {
+            decimal? latestWaist = State.Measurements.OrderByDescending(m => m.At).Select(m => m.Waist).FirstOrDefault(w => w.HasValue) ?? State.Profile.Waist;
+            return ProgressAnalytics.WaistToHeightRatio(latestWaist, State.Profile.Height);
+        }
+    }
+
+    private List<DateTime> CalendarDays()
+    {
+        DateTime end = PeriodEnd;
+        DateTime earliest = end.AddDays(-Math.Min(89, (end - DateTime.MinValue).Days));
+        DateTime start = PeriodStart < earliest ? earliest : PeriodStart;
+        if (start > end) { return new(); }
+        return Enumerable.Range(0, (end - start).Days + 1).Select(offset => start.AddDays(offset)).ToList();
+    }
+
+    private List<ChartPoint> ExerciseSeries(string metric)
+    {
+        List<ChartPoint> points = new();
+        foreach (WorkoutDocument w in PeriodWorkouts.OrderBy(x => x.StartedAt))
+        {
+            HashSet<Guid> ids = w.Plan.Exercises.Where(e => string.Equals(e.Name, _exerciseName, StringComparison.OrdinalIgnoreCase)).Select(e => e.Id).ToHashSet();
+            List<SetInput> sets = w.Sets.Where(s => ids.Contains(s.ExerciseId) && !s.Warmup).ToList();
+            if (sets.Count == 0) { continue; }
+            decimal val = metric == "weight" ? sets.Max(s => s.Weight) : sets.Sum(s => s.Weight * s.Reps);
+            points.Add(new(w.StartedAt, val));
+        }
+        return points;
+    }
+
+    private async Task SaveMeasurementAsync()
+    {
+        if (!_weight.HasValue && !_waist.HasValue && !_chest.HasValue && !_shoulders.HasValue && !_arms.HasValue && !_thigh.HasValue) { return; }
+        await State.AddMeasurementAsync(new(Guid.NewGuid(), DateTimeOffset.UtcNow, _weight, _waist, _chest, _shoulders, _arms, _thigh));
+        _weight = _waist = _chest = _shoulders = _arms = _thigh = null;
+    }
+
+    private async Task SaveNutritionAsync()
+    {
+        await State.AddNutritionAsync(new(Guid.NewGuid(), DateTimeOffset.UtcNow, _calories, _protein, _fat, _carbs, _sleep, string.IsNullOrWhiteSpace(_wellbeing) ? null : _wellbeing.Trim(), _fatigue));
+        _calories = _fatigue = null;
+        _protein = _fat = _carbs = _sleep = null;
+        _wellbeing = "";
+    }
+
+    private async Task AcceptCaloriesAsync(int kcal)
+    {
+        await State.SaveProfileAsync(State.Profile with { TargetCalories = kcal });
+    }
+}

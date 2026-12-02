@@ -1,0 +1,113 @@
+@inject SportAppState State
+
+<p class="eyebrow">НАСТРОЙКА ПРОФИЛЯ</p>
+<h1>Добро пожаловать в SPORT</h1>
+<p class="muted">Все данные хранятся локально на вашем устройстве. Необязательные поля можно заполнить позже в профиле.</p>
+
+<div class="panel">
+    <h2>1. Основные параметры</h2>
+    <div class="form-grid">
+        <label>Имя <input @bind="_name" placeholder="Необязательно" /></label>
+        <label>Возраст <input type="number" min="1" max="120" @bind="_age" /></label>
+        <label>Рост, см <input type="number" min="50" max="250" step="0.5" @bind="_height" /></label>
+        <label>Масса тела, кг <input type="number" min="20" max="300" step="0.1" @bind="_weight" /></label>
+        <label>Талия, см <input type="number" min="30" max="250" step="0.5" @bind="_waist" /></label>
+        <label>Единицы
+            <select @bind="_units">
+                <option value="kg">Кг / см</option>
+                <option value="lb">Фунты / см</option>
+            </select>
+        </label>
+    </div>
+</div>
+
+<div class="panel">
+    <h2>2. Цель и режим тренировок</h2>
+    <div class="form-grid">
+        <label>Цель
+            <select @bind="_goal">
+                <option value="Гипертрофия мышц">Гипертрофия мышц</option>
+                <option value="Развитие силы">Развитие силы</option>
+                <option value="Возвращение к тренировкам">Возвращение к тренировкам</option>
+                <option value="Развитие выносливости">Развитие выносливости</option>
+                <option value="Поддержание формы">Поддержание формы</option>
+                <option value="Улучшение композиции тела">Улучшение композиции тела</option>
+            </select>
+        </label>
+        <label>Опыт
+            <select @bind="_experience">
+                <option value="Начинающий">Начинающий</option>
+                <option value="Возвращение после перерыва">Возвращение после перерыва</option>
+                <option value="Средний">Средний</option>
+                <option value="Продвинутый">Продвинутый</option>
+            </select>
+        </label>
+        <label>Тренировок в неделю <input type="number" min="1" max="7" @bind="_workoutsPerWeek" /></label>
+        <label>Длительность занятия, мин <input type="number" min="15" max="180" @bind="_duration" /></label>
+        <label>Неделя адаптации
+            <select @bind="_adaptationWeek">
+                <option value="">Выключена</option>
+                <option value="1">1 · 1 подход, RIR 4–5</option>
+                <option value="2">2 · до 2 подходов, RIR 3–4</option>
+                <option value="3">3 · до 2 подходов, RIR 2–3</option>
+                <option value="4">4 · по программе, RIR 2–3</option>
+            </select>
+        </label>
+        <label>Оборудование <input @bind="_equipment" placeholder="Зал / гантели / дом" /></label>
+    </div>
+    <label style="display:block; margin-top:.75rem;">
+        Ограничения по упражнениям
+        <input style="width:100%;" @bind="_limitations" placeholder="Например: без осевых нагрузок на поясницу" />
+    </label>
+</div>
+
+<div class="actions">
+    <button class="primary" @onclick="FinishWithStarterAsync">Начать с программой SPORT</button>
+    <button @onclick="SkipToProgramAsync">Настроить программу вручную / через ИИ</button>
+</div>
+
+@code {
+    private string _name = "";
+    private int? _age, _workoutsPerWeek = 3, _duration = 55, _adaptationWeek = 1;
+    private decimal? _height, _weight, _waist;
+    private string _units = "kg";
+    private string _goal = "Возвращение к тренировкам";
+    private string _experience = "Возвращение после перерыва";
+    private string _equipment = "Тренажёрный зал";
+    private string _limitations = "";
+
+    private async Task SaveBaseProfileAsync()
+    {
+        await State.SaveProfileAsync(State.Profile with
+        {
+            Name = _name.Trim(),
+            Age = _age,
+            Height = _height,
+            Weight = _weight,
+            Waist = _waist,
+            Units = _units,
+            Goal = _goal,
+            Experience = _experience,
+            WorkoutsPerWeek = _workoutsPerWeek,
+            PreferredDurationMinutes = _duration,
+            AdaptationWeek = _adaptationWeek,
+            AdaptationWeekStartedAt = _adaptationWeek.HasValue ? DateTimeOffset.UtcNow : null,
+            Equipment = _equipment.Trim(),
+            Limitations = _limitations.Trim(),
+            OnboardingCompleted = true
+        });
+    }
+
+    private async Task FinishWithStarterAsync()
+    {
+        await SaveBaseProfileAsync();
+        await State.CreateStarterProgramAsync();
+    }
+
+    private async Task SkipToProgramAsync()
+    {
+        await SaveBaseProfileAsync();
+        State.Section = "Программа";
+        State.Notify();
+    }
+}

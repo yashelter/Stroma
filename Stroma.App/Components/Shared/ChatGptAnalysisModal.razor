@@ -1,0 +1,124 @@
+@inject SportAppState State
+@inject IPlatformBridge Platform
+
+@if (Visible)
+{
+    <div class="modal-backdrop" @onclick="Close">
+        <div class="modal-card" @onclick:stopPropagation="true">
+            <p class="eyebrow">АНАЛИЗ В CHATGPT</p>
+            <h2>Подготовка данных</h2>
+
+            <label>
+                Тип анализа
+                <select @bind="_kind" @bind:after="RebuildPrompt">
+                    <option value="@AnalysisKind.LatestWorkout">Последняя тренировка</option>
+                    <option value="@AnalysisKind.ExerciseProgress">Конкретное упражнение</option>
+                    <option value="@AnalysisKind.TrainingWeek">Тренировочная неделя</option>
+                    <option value="@AnalysisKind.TrainingCycle">Тренировочный цикл</option>
+                    <option value="@AnalysisKind.Hypertrophy">Анализ гипертрофии</option>
+                    <option value="@AnalysisKind.Recovery">Анализ восстановления</option>
+                    <option value="@AnalysisKind.Nutrition">Анализ питания</option>
+                    <option value="@AnalysisKind.Period">Весь период</option>
+                    <option value="@AnalysisKind.Custom">Произвольный вопрос</option>
+                </select>
+            </label>
+
+            @if (_kind == AnalysisKind.ExerciseProgress)
+            {
+                <label style="display:block; margin-top:.6rem;">
+                    Упражнение
+                    <select @bind="_exerciseName" @bind:after="RebuildPrompt">
+                        @foreach (string name in ExerciseNames)
+                        {
+                            <option value="@name">@name</option>
+                        }
+                    </select>
+                </label>
+            }
+
+            @if (_kind == AnalysisKind.Custom)
+            {
+                <label style="display:block; margin-top:.6rem;">
+                    Ваш вопрос
+                    <input style="width:100%;" @bind="_customQuestion" @bind:after="RebuildPrompt" placeholder="Например: оцени объём на плечи..." />
+                </label>
+            }
+
+            <label style="display:block; margin-top:.75rem;">
+                Запрос для ChatGPT (можно отредактировать)
+                <textarea rows="8" @bind="_prompt"></textarea>
+            </label>
+
+            @if (!string.IsNullOrEmpty(_status))
+            {
+                <p class="badge ok">@_status</p>
+            }
+
+            <div class="actions">
+                <button class="primary" @onclick="ShareXlsxAsync">Поделиться Excel (.xlsx)</button>
+                <button @onclick="CopyAndOpenAsync">Скопировать и открыть ChatGPT</button>
+                <button @onclick="CopyOnlyAsync">Скопировать промпт</button>
+                <button class="quiet" @onclick="Close">Закрыть</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public WorkoutDocument? FocusWorkout { get; set; }
+
+    private AnalysisKind _kind = AnalysisKind.LatestWorkout;
+    private string _exerciseName = "";
+    private string _customQuestion = "";
+    private string _prompt = "";
+    private string _status = "";
+
+    private IEnumerable<string> ExerciseNames => State.History
+        .SelectMany(w => w.Plan.Exercises)
+        .Select(e => e.Name)
+        .Distinct()
+        .OrderBy(x => x);
+
+    protected override void OnParametersSet()
+    {
+        if (Visible && string.IsNullOrEmpty(_prompt))
+        {
+            _exerciseName = ExerciseNames.FirstOrDefault() ?? "";
+            RebuildPrompt();
+        }
+    }
+
+    private void RebuildPrompt()
+    {
+        WorkoutDocument? latest = FocusWorkout ?? State.LastCompleted ?? State.History.FirstOrDefault(w => w.CompletedAt.HasValue);
+        _prompt = AiPromptBuilder.BuildPrompt(_kind, State.Profile, latest, _exerciseName, _customQuestion);
+    }
+
+    private async Task ShareXlsxAsync()
+    {
+        await Platform.CopyToClipboardAsync(_prompt);
+        await State.ShareXlsxExportAsync();
+        _status = "Промпт скопирован, файл .xlsx готов к отправке.";
+    }
+
+    private async Task CopyAndOpenAsync()
+    {
+        await Platform.CopyToClipboardAsync(_prompt);
+        _status = "Промпт скопирован в буфер обмена.";
+        await Platform.OpenUrlAsync(AiPromptBuilder.BuildChatGptUrl(_prompt));
+    }
+
+    private async Task CopyOnlyAsync()
+    {
+        await Platform.CopyToClipboardAsync(_prompt);
+        _status = "Промпт скопирован.";
+    }
+
+    private async Task Close()
+    {
+        _status = "";
+        await OnClose.InvokeAsync();
+    }
+}

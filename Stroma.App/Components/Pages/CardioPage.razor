@@ -1,0 +1,102 @@
+@inject SportAppState State
+
+<p class="eyebrow">ДОПОЛНИТЕЛЬНАЯ АКТИВНОСТЬ</p>
+<h1>Кардио и плавание</h1>
+
+<div class="panel">
+    <div class="form-grid">
+        <label>Вид активности
+            <select @bind="_type">
+                <option value="Плавание">Плавание</option>
+                <option value="Бег">Бег</option>
+                <option value="Велотренажёр">Велотренажёр</option>
+                <option value="Ходьба">Ходьба</option>
+                <option value="Эллипсоид">Эллипсоид</option>
+                <option value="Растяжка">Растяжка</option>
+                <option value="Другое">Пользовательская активность</option>
+            </select>
+        </label>
+        <label>Продолжительность, мин <input type="number" min="1" @bind="_minutes" /></label>
+        <label>Дистанция, м <input type="number" min="0" @bind="_distance" /></label>
+        @if (_type == "Плавание")
+        {
+            <label>Стиль плавания
+                <select @bind="_style">
+                    <option value="Кроль">Кроль</option>
+                    <option value="Брасс">Брасс</option>
+                    <option value="На спине">На спине</option>
+                    <option value="Баттерфляй">Баттерфляй</option>
+                    <option value="Смешанный">Смешанный</option>
+                </select>
+            </label>
+            <label>Интервалов <input type="number" min="1" @bind="_intervals" /></label>
+        }
+        <label>Субъективная нагрузка (RPE 1–10) <input type="number" min="1" max="10" @bind="_rpe" /></label>
+    </div>
+
+    @if (_type == "Плавание" && _distance > 0)
+    {
+        decimal? pace = ProgressAnalytics.SwimmingPacePer100m(_minutes, _distance);
+        <p class="badge ok" style="margin-top:.6rem;">Средний темп: @pace?.ToString("0.##") мин / 100 м</p>
+    }
+
+    <label style="display:block;margin-top:.6rem;">
+        Комментарий
+        <input style="width:100%;" @bind="_comment" placeholder="Самочувствие, пульс..." />
+    </label>
+
+    <div class="actions">
+        <button class="primary" @onclick="SaveAsync">Сохранить</button>
+        <button @onclick='() => { State.Section = "Сегодня"; State.Notify(); }'>Назад</button>
+    </div>
+</div>
+
+@if (State.Cardio.Count > 0)
+{
+    <div class="panel">
+        <h2>Последние записи</h2>
+        <div class="list">
+            @foreach (CardioInput c in State.Cardio.Take(10))
+            {
+                <div>
+                    <div>
+                        <strong>@c.Type</strong>
+                        @if (!string.IsNullOrWhiteSpace(c.Style)) { <span> · @c.Style</span> }
+                        <div class="muted" style="font-size:.82rem;">@c.At.ToLocalTime().ToString("dd.MM.yyyy") @(c.Comment ?? "")</div>
+                    </div>
+                    <span>@c.Minutes мин @(c.Distance > 0 ? $"· {c.Distance} м" : "")</span>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string InitialType { get; set; } = "Плавание";
+    private string _type = "Плавание", _style = "Кроль", _comment = "";
+    private int _minutes = 30;
+    private decimal? _distance;
+    private int? _intervals, _rpe = 6;
+
+    protected override void OnInitialized()
+    {
+        _type = InitialType;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_minutes <= 0) { return; }
+        await State.AddCardioAsync(new CardioInput(
+            Guid.NewGuid(),
+            DateTimeOffset.UtcNow,
+            _type,
+            _minutes,
+            _distance,
+            string.IsNullOrWhiteSpace(_comment) ? null : _comment.Trim(),
+            _type == "Плавание" ? _style : null,
+            _intervals,
+            _rpe));
+        State.Section = "Сегодня";
+        State.Notify();
+    }
+}

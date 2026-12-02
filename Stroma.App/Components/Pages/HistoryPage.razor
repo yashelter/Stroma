@@ -1,0 +1,108 @@
+@inject SportAppState State
+
+<p class="eyebrow">АРХИВ ТРЕНИРОВОК</p>
+<h1>История</h1>
+
+@if (_editingWorkout != null && _editingSet != null)
+{
+    <div class="panel">
+        <h2>Редактирование подхода</h2>
+        <div class="form-grid">
+            <label>Вес, @State.Profile.Units <input type="number" min="0" step="0.5" @bind="_editWeight" /></label>
+            <label>Повторения <input type="number" min="0" @bind="_editReps" /></label>
+            <label>RIR <input type="number" min="0" max="10" @bind="_editRir" /></label>
+            <label>Длительность, с <input type="number" min="0" @bind="_editDuration" /></label>
+            <label>Дистанция, м <input type="number" min="0" @bind="_editDistance" /></label>
+        </div>
+        <div class="actions">
+            <button class="primary small" @onclick="SaveEditAsync">Сохранить</button>
+            <button class="small quiet" @onclick="CancelEdit">Отмена</button>
+        </div>
+    </div>
+}
+
+@{
+    List<WorkoutDocument> completed = State.History.Where(w => w.CompletedAt != null).ToList();
+}
+
+@if (completed.Count == 0)
+{
+    <div class="panel">
+        <p class="muted">Завершённых тренировок пока нет.</p>
+    </div>
+}
+else
+{
+    @foreach (WorkoutDocument workout in completed)
+    {
+        <div class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;">
+                <div>
+                    <h2 style="margin:0;">@workout.Plan.Name</h2>
+                    <p class="muted" style="margin:.15rem 0;">
+                        @workout.StartedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm") · Цикл @workout.CycleNumber · @workout.Sets.Count(s => !s.Warmup) раб. подходов
+                    </p>
+                </div>
+                <span class="badge">@workout.Sets.Where(s => !s.Warmup).Sum(s => s.Weight * s.Reps).ToString("0.#") @State.Profile.Units</span>
+            </div>
+
+            @foreach (SetInput set in workout.Sets)
+            {
+                string exName = workout.Plan.Exercises.FirstOrDefault(e => e.Id == set.ExerciseId)?.Name ?? "Упражнение";
+                <div class="list-row" style="padding:.45rem 0;">
+                    <div>
+                        <strong>@exName</strong>: @set.Weight @State.Profile.Units × @set.Reps
+                        @if (set.Rir.HasValue) { <span> · RIR @set.Rir</span> }
+                        @if (set.Warmup) { <span class="badge">разм.</span> }
+                        @if (set.DurationSeconds.HasValue) { <span> · @set.DurationSeconds с</span> }
+                        @if (set.Distance.HasValue) { <span> · @set.Distance м</span> }
+                    </div>
+                    <div class="actions" style="margin:0;">
+                        <button class="small" @onclick="() => BeginEdit(workout, set)">Изм.</button>
+                        <button class="small danger" @onclick="() => State.DeleteSetAsync(workout.Id, set.Id)">×</button>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    private WorkoutDocument? _editingWorkout;
+    private SetInput? _editingSet;
+    private decimal _editWeight;
+    private int _editReps;
+    private int? _editRir, _editDuration;
+    private decimal? _editDistance;
+
+    private void BeginEdit(WorkoutDocument workout, SetInput set)
+    {
+        _editingWorkout = workout;
+        _editingSet = set;
+        _editWeight = set.Weight;
+        _editReps = set.Reps;
+        _editRir = set.Rir;
+        _editDuration = set.DurationSeconds;
+        _editDistance = set.Distance;
+    }
+
+    private void CancelEdit()
+    {
+        _editingWorkout = null;
+        _editingSet = null;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_editingWorkout == null || _editingSet == null) { return; }
+        await State.UpdateSetInWorkoutAsync(_editingWorkout.Id, _editingSet with
+        {
+            Weight = _editWeight,
+            Reps = _editReps,
+            Rir = _editRir,
+            DurationSeconds = _editDuration,
+            Distance = _editDistance
+        });
+        CancelEdit();
+    }
+}

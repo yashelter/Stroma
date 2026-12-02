@@ -1,0 +1,43 @@
+@inject IRestTimerService Timer
+@implements IDisposable
+
+<div class="rest">
+    <p class="eyebrow">ОТДЫХ МЕЖДУ ПОДХОДАМИ</p>
+    <h1>@Timer.FormattedRemaining</h1>
+    <p class="muted">Восстановите дыхание перед следующим подходом</p>
+    <div class="actions">
+        <button @onclick="() => Timer.AddSeconds(15)">+15 сек</button>
+        <button @onclick="() => Timer.AddSeconds(30)">+30 сек</button>
+        @if (Timer.IsPaused)
+        {
+            <button @onclick="Timer.Resume">Продолжить</button>
+        }
+        else
+        {
+            <button @onclick="Timer.Pause">Пауза</button>
+        }
+        <button class="primary" @onclick="SkipAsync">Пропустить отдых</button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnSkipped { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Timer.Changed += OnTick;
+    }
+
+    private async void OnTick() => await InvokeAsync(StateHasChanged);
+
+    private async Task SkipAsync()
+    {
+        Timer.Skip();
+        await OnSkipped.InvokeAsync();
+    }
+
+    public void Dispose()
+    {
+        Timer.Changed -= OnTick;
+    }
+}

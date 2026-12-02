@@ -1,0 +1,41 @@
+@if (Values.Count == 0)
+{
+    <p class="muted">За выбранный период данных нет.</p>
+}
+else
+{
+    <svg viewBox="0 0 300 120" role="img" aria-label="@Title" class="chart">
+        <polyline points="@Points" fill="none" stroke="currentColor" stroke-width="3" />
+        @for (int index = 0; index < Values.Count; index++)
+        {
+            int selected = index;
+            <circle cx="@X(index)" cy="@Y(index)" r="5" fill="currentColor" tabindex="0" role="button"
+                    aria-label="@PointLabel(index)" @onfocus="() => _selected = selected" @onclick="() => _selected = selected">
+                <title>@PointLabel(index)</title>
+            </circle>
+        }
+    </svg>
+    <p class="muted">@Title: <strong>@PointLabel(Math.Min(_selected, Values.Count - 1))</strong></p>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<ChartPoint> Values { get; set; } = Array.Empty<ChartPoint>();
+    [Parameter] public string Title { get; set; } = "";
+    private int _selected;
+
+    private int X(int index)
+    {
+        double duration = (Values[^1].At - Values[0].At).TotalSeconds;
+        return duration <= 0 ? 150 : 12 + (int)((Values[index].At - Values[0].At).TotalSeconds / duration * 276);
+    }
+
+    private int Y(int index)
+    {
+        decimal min = Values.Min(x => x.Value);
+        decimal max = Values.Max(x => x.Value);
+        return 108 - (int)((Values[index].Value - min) / Math.Max(1m, max - min) * 94);
+    }
+
+    private string PointLabel(int index) => $"{Values[index].At.ToLocalTime():dd.MM.yyyy}: {Values[index].Value:0.##}";
+    private string Points => string.Join(" ", Enumerable.Range(0, Values.Count).Select(index => $"{X(index)},{Y(index)}"));
+}

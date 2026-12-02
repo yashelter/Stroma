@@ -1,0 +1,61 @@
+﻿@page "/"
+@inject SportAppState State
+@implements IDisposable
+
+@if (!State.IsInitialized)
+{
+    <div class="panel"><p class="eyebrow">ЗАГРУЗКА</p><p>Открываем локальный дневник...</p></div>
+}
+else if (State.Section == "Онбординг")
+{
+    <OnboardingPage />
+}
+else if (State.Section == "Тренировка" && State.ActiveWorkout != null)
+{
+    <ActiveWorkoutPage />
+}
+else if (State.Section == "Итоги" && State.LastCompleted != null)
+{
+    <WorkoutSummaryPage />
+}
+else if (State.Section == "Плавание")
+{
+    <CardioPage InitialType="Плавание" />
+}
+else if (State.Section == "Программа")
+{
+    <ProgramPage />
+}
+else if (State.Section == "История")
+{
+    <HistoryPage />
+}
+else if (State.Section == "Прогресс")
+{
+    <ProgressPage />
+}
+else if (State.Section == "Профиль")
+{
+    <ProfilePage />
+}
+else
+{
+    <TodayPage />
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        State.StateChanged += OnChanged;
+    }
+
+    private async void OnChanged()
+    {
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        State.StateChanged -= OnChanged;
+    }
+}

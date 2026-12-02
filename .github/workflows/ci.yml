@@ -1,0 +1,14 @@
+name: build
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet restore Stroma.Core/Stroma.Core.csproj
+      - run: dotnet restore Stroma.Tests/Stroma.Tests.csproj
+      - run: dotnet build Stroma.Tests/Stroma.Tests.csproj --no-restore -c Release
+      - run: dotnet test Stroma.Tests/Stroma.Tests.csproj --no-build -c Release

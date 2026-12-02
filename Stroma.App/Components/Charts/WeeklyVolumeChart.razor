@@ -1,0 +1,32 @@
+@if (Values.Count == 0)
+{
+    <p class="muted">За выбранный период данных нет.</p>
+}
+else
+{
+    <svg viewBox="0 0 300 120" role="img" aria-label="Недельный объём" class="chart">
+        @for (int index = 0; index < Values.Count; index++)
+        {
+            int selected = index;
+            <rect x="@X(index)" y="@Y(index)" width="@BarWidth" height="@Height(index)" fill="currentColor" rx="2"
+                  tabindex="0" role="button" aria-label="@BarLabel(index)" @onfocus="() => _selected = selected" @onclick="() => _selected = selected">
+                <title>@BarLabel(index)</title>
+            </rect>
+        }
+    </svg>
+    <p class="muted">Недельный объём: <strong>@BarLabel(Math.Min(_selected, Values.Count - 1))</strong></p>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<ChartPoint> Values { get; set; } = Array.Empty<ChartPoint>();
+    private int _selected;
+    private int BarWidth => Math.Max(10, Math.Min(34, 240 / Math.Max(1, Values.Count)));
+    private int X(int index) => 12 + index * (BarWidth + 8);
+    private int Height(int index)
+    {
+        decimal max = Math.Max(1m, Values.Max(x => x.Value));
+        return Math.Max(4, (int)(Values[index].Value / max * 95));
+    }
+    private int Y(int index) => 112 - Height(index);
+    private string BarLabel(int index) => $"с {Values[index].At.ToLocalTime():dd.MM}: {Values[index].Value:0.##} кг";
+}
