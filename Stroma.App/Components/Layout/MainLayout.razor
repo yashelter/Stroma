@@ -1,5 +1,6 @@
 @inherits LayoutComponentBase
 @inject SportAppState State
+@inject AppUpdateService Updates
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -14,6 +15,24 @@
                 </button>
             </div>
         </header>
+
+        @if (Updates.Available != null)
+        {
+            <div class="resume-bar" style="background:#067647;">
+                <span>
+                    Доступна версия <strong>@Updates.Available.Tag</strong> (сейчас @Updates.CurrentVersion)
+                    @if (Updates.DownloadPercent.HasValue) { <span> · загрузка @(Updates.DownloadPercent)%</span> }
+                </span>
+                <div class="actions" style="margin:0;">
+                    <button class="primary small" disabled="@Updates.IsBusy" @onclick="() => Updates.DownloadAndInstallAsync()">Обновить</button>
+                    <button class="small quiet" style="color:#fff;" disabled="@Updates.IsBusy" @onclick="Updates.Dismiss">Позже</button>
+                </div>
+            </div>
+            @if (Updates.DownloadPercent.HasValue)
+            {
+                <div class="progress-track"><div class="progress-fill" style="width:@(Updates.DownloadPercent)%"></div></div>
+            }
+        }
 
         @if (State.ActiveWorkout != null)
         {
@@ -52,8 +71,10 @@
     protected override async Task OnInitializedAsync()
     {
         State.StateChanged += OnStateChanged;
+        Updates.Changed += OnStateChanged;
         await State.InitializeAsync();
         await ApplyThemeAsync();
+        _ = Updates.CheckAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -96,5 +117,6 @@
     public void Dispose()
     {
         State.StateChanged -= OnStateChanged;
+        Updates.Changed -= OnStateChanged;
     }
 }

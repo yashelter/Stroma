@@ -1,0 +1,105 @@
+name: Build and Attach Release Assets
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build & upload APK (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  resolve-version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      semver: ${{ steps.meta.outputs.semver }}
+      numeric_version: ${{ steps.meta.outputs.numeric_version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+    steps:
+      - name: Resolve tag & version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          else
+            TAG="${{ inputs.tag }}"
+          fi
+          CLEAN="${TAG#[vV]}"
+          NUMERIC="$(echo "$CLEAN" | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || true)"
+          if [ -z "$NUMERIC" ]; then
+            NUMERIC="1.0.0"
+          fi
+          IFS='.' read -r MAJ MIN PAT <<< "$NUMERIC"
+          VCODE=$(( MAJ * 10000 + MIN * 100 + PAT ))
+          if [ "$VCODE" -lt 1 ]; then VCODE=1; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "semver=$CLEAN" >> "$GITHUB_OUTPUT"
+          echo "numeric_version=$NUMERIC" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VCODE" >> "$GITHUB_OUTPUT"
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+      - run: dotnet restore Stroma.Tests/Stroma.Tests.csproj
+      - run: dotnet test Stroma.Tests/Stroma.Tests.csproj --no-restore -c Release
+
+  build-android:
+    needs: [resolve-version, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+      - name: Install MAUI Android workload
+        run: dotnet workload install maui-android
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Prepare Android signing keystore
+        id: keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/stroma-release.keystore"
+      - name: Publish Signed Android APK
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          dotnet publish Stroma.App/Stroma.App.csproj \
+            -c Release \
+            -f net11.0-android \
+            -p:AndroidPackageFormat=apk \
+            -p:ApplicationDisplayVersion=${{ needs.resolve-version.outputs.numeric_version }} \
+            -p:ApplicationVersion=${{ needs.resolve-version.outputs.version_code }} \
+            -p:AndroidKeyStore=true \
+            -p:AndroidSigningKeyStore="$RUNNER_TEMP/stroma-release.keystore" \
+            -p:AndroidSigningStorePass="$KEYSTORE_PASS" \
+            -p:AndroidSigningKeyAlias="$KEY_ALIAS" \
+            -p:AndroidSigningKeyPass="$KEY_PASS" \
+            -o publish/android
+      - name: Rename and upload APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve-version.outputs.tag }}
+        run: |
+          APK=$(find publish/android -name "*-Signed.apk" | head -n 1)
+          if [ -z "$APK" ]; then
+            APK=$(find publish/android -name "*.apk" | head -n 1)
+          fi
+          TARGET="publish/android/Stroma-${TAG}-android.apk"
+          cp "$APK" "$TARGET"
+          gh release upload "$TAG" "$TARGET" --clobber --repo "${{ github.repository }}"

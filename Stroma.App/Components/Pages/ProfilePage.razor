@@ -1,5 +1,7 @@
 @inject SportAppState State
 @inject IPlatformBridge Platform
+@inject AppUpdateService Updates
+@implements IDisposable
 
 <p class="eyebrow">НАСТРОЙКИ И ЭКСПОРТ</p>
 <h1>Профиль</h1>
@@ -63,6 +65,23 @@
 </div>
 
 <div class="panel">
+    <h2>Обновления</h2>
+    <p class="muted">Версия: <strong>@Updates.CurrentVersion</strong>. Проверяются последние 10 релизов GitHub (@AppUpdateService.Repository).</p>
+    <div class="actions">
+        <button @onclick="() => Updates.CheckAsync(manual: true)" disabled="@(Updates.IsChecking || Updates.IsBusy)">Проверить обновления</button>
+        @if (Updates.Available != null)
+        {
+            <button class="primary" disabled="@Updates.IsBusy" @onclick="() => Updates.DownloadAndInstallAsync()">Скачать и установить @Updates.Available.Tag</button>
+        }
+    </div>
+    @if (Updates.DownloadPercent.HasValue)
+    {
+        <div class="progress-track"><div class="progress-fill" style="width:@(Updates.DownloadPercent)%"></div></div>
+    }
+    @if (!string.IsNullOrEmpty(Updates.Status)) { <p class="badge">@Updates.Status</p> }
+</div>
+
+<div class="panel">
     <h2>Управление данными</h2>
     <div class="actions">
         <button class="danger" @onclick="() => _confirmReset = true">Удалить все данные</button>
@@ -88,6 +107,7 @@
 
     protected override void OnInitialized()
     {
+        Updates.Changed += OnUpdatesChanged;
         ProfileInput p = State.Profile;
         _name = p.Name;
         _age = p.Age;
@@ -109,6 +129,10 @@
         _showProteinMetric = vis.Contains("protein", StringComparison.OrdinalIgnoreCase);
         _showSwimmingMetric = vis.Contains("swimming", StringComparison.OrdinalIgnoreCase);
     }
+
+    private async void OnUpdatesChanged() => await InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Updates.Changed -= OnUpdatesChanged;
 
     private async Task SaveAsync()
     {

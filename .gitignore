@@ -3,3 +3,6 @@
 .tools/
 .vs/
 .env
+
+*.keystore
+*.jks

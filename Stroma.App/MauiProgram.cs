@@ -22,6 +22,8 @@ public static class MauiProgram
         builder.Services.AddSingleton<ISportRepository>(_ => new SqliteSportRepository(dbPath));
         builder.Services.AddSingleton<IRestTimerService, RestTimerService>();
         builder.Services.AddSingleton<IPlatformBridge, PlatformBridge>();
+        builder.Services.AddSingleton<IApkInstaller, ApkInstaller>();
+        builder.Services.AddSingleton<AppUpdateService>();
         builder.Services.AddSingleton<SportAppState>();
 
 #if DEBUG
