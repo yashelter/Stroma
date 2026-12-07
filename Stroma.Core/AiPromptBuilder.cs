@@ -20,12 +20,16 @@ public static class AiPromptBuilder
         ProfileInput? profile,
         WorkoutDocument? latestWorkout = null,
         string? exerciseName = null,
-        string? customQuestion = null)
+        string? customQuestion = null,
+        MesocycleState? mesocycle = null)
     {
         string goal = string.IsNullOrWhiteSpace(profile?.Goal) ? "гипертрофия и атлетичное телосложение" : profile!.Goal;
         string adaptation = profile?.AdaptationWeek.HasValue == true
             ? $"неделя адаптации {profile.AdaptationWeek}"
             : "основная фаза (адаптация завершена)";
+        string mesocycleLine = mesocycle != null && profile?.AdaptationWeek is not (>= 1 and <= 4)
+            ? $"\nМезоцикл: #{mesocycle.Number}, {(mesocycle.IsDeloadWeek ? "разгрузочная неделя (deload)" : $"неделя {mesocycle.CurrentWeek} из {mesocycle.WorkingWeeks}")}, целевой RIR {MesocycleEngine.TargetRir(mesocycle)}."
+            : "";
 
         string focus = kind switch
         {
@@ -55,7 +59,7 @@ public static class AiPromptBuilder
 $@"Проанализируй мои результаты тренировок из прикреплённого Excel-файла SPORT (.xlsx).
 
 Цель: {goal}.
-Фаза: {adaptation}.
+Фаза: {adaptation}.{mesocycleLine}
 
 Задача:
 {focus}

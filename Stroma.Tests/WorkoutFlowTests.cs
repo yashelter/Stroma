@@ -55,6 +55,78 @@ public sealed class WorkoutFlowTests : IDisposable
         Assert.Equal(0, reopened.Training.ProgressFor(row.Key).Revision);
     }
 
+    [Fact]
+    public async Task MesocycleDoubleProgressionAndRirFlowThroughAppState()
+    {
+        SportAppState state = new(new SqliteSportRepository(_dbPath), _platform, _platform);
+        await state.InitializeAsync();
+
+        PoolExercise missingWeight = new("press", "Жим", 3, 0m, 2.5m, Mode: TrainingProgression.DOUBLE, MinReps: 6, MaxReps: 8);
+        Assert.True(SportAppState.NeedsStartingWeight(missingWeight));
+
+        PoolExercise press = missingWeight with { StartWeight = 70m };
+        Assert.False(SportAppState.NeedsStartingWeight(press));
+
+        TrainingLibrary pool = Assert.IsType<TrainingLibrary>(TrainingImport.MergeExercises([press], state.Training).Library);
+        Assert.True(await state.SaveTrainingAsync(pool));
+
+        // Start mesocycle (5+1)
+        Assert.True(await state.StartMesocycleAsync(5));
+        Assert.NotNull(state.Training.Mesocycle);
+        Assert.Equal(1, state.Training.Mesocycle.Number);
+        Assert.Equal(1, state.Training.Mesocycle.CurrentWeek);
+        Assert.False(state.Training.Mesocycle.IsDeloadWeek);
+
+        // Start working workout and log sets with RIR
+        Assert.Null(await state.StartWorkoutAsync("Грудь", [press.Key]));
+        WorkoutDocument working = Assert.IsType<WorkoutDocument>(state.ActiveWorkout);
+        Assert.False(working.IsDeload);
+        Assert.Equal(1, working.MesocycleNumber);
+        Assert.Equal(1, working.MesocycleWeek);
+        Assert.Equal("3", working.TargetRir);
+
+        ExercisePlan workingPlan = Assert.Single(working.Plan.Exercises);
+        Assert.Equal(6, workingPlan.MinReps);
+        Assert.Equal(8, workingPlan.MaxReps);
+        Assert.Equal(70m, workingPlan.Weight);
+
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.True(await state.SaveSetAsync(new SetInput(Guid.NewGuid(), workingPlan.Id, 70m, 8, false, false, false, Rir: 2)));
+        }
+        await state.CompleteActiveWorkoutAsync();
+        WorkoutDocument completedWorking = Assert.IsType<WorkoutDocument>(state.LastCompleted);
+        Assert.All(completedWorking.Sets, s => Assert.Equal(2, s.Rir));
+
+        ExerciseProgress next = Assert.IsType<ExerciseProgress>(state.Recommend(completedWorking, workingPlan).Next);
+        Assert.True(await state.ApplyRecommendationAsync(completedWorking.Id, workingPlan.Id, next));
+        Assert.Equal(72.5m, state.Training.ProgressFor(press.Key).WorkingWeight);
+
+        // Trigger early deload and start a deload workout
+        Assert.True(await state.StartEarlyDeloadAsync());
+        Assert.True(state.Training.Mesocycle!.IsDeloadWeek);
+
+        Assert.Null(await state.StartWorkoutAsync("Разгрузка", [press.Key]));
+        WorkoutDocument deload = Assert.IsType<WorkoutDocument>(state.ActiveWorkout);
+        Assert.True(deload.IsDeload);
+        Assert.Equal("4–5", deload.TargetRir);
+
+        ExercisePlan deloadPlan = Assert.Single(deload.Plan.Exercises);
+        Assert.Equal(2, deloadPlan.Sets);
+        Assert.Equal(57.5m, deloadPlan.Weight);
+        Assert.False(deloadPlan.IncreaseAllowed);
+        await state.CompleteActiveWorkoutAsync();
+
+        // Advance week out of deload -> Mesocycle 2, week 1; then disable
+        Assert.True(await state.AdvanceMesocycleWeekAsync());
+        Assert.Equal(2, state.Training.Mesocycle!.Number);
+        Assert.Equal(1, state.Training.Mesocycle.CurrentWeek);
+        Assert.False(state.Training.Mesocycle.IsDeloadWeek);
+
+        Assert.True(await state.DisableMesocycleAsync());
+        Assert.Null(state.Training.Mesocycle);
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

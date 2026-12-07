@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS sets (
     duration_seconds INTEGER NULL,
     distance REAL NULL,
     order_index INTEGER NOT NULL DEFAULT 0,
+    rir INTEGER NULL,
     FOREIGN KEY (workout_id) REFERENCES workouts(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS ix_sets_workout ON sets(workout_id, order_index);
@@ -109,6 +110,32 @@ CREATE TABLE IF NOT EXISTS custom_exercises (
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = sql;
         await cmd.ExecuteNonQueryAsync(ct);
+
+        await EnsureSetsRirColumnAsync(conn, ct);
+    }
+
+    private static async Task EnsureSetsRirColumnAsync(SqliteConnection conn, CancellationToken ct)
+    {
+        await using SqliteCommand pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA table_info(sets);";
+        bool hasRir = false;
+        await using (SqliteDataReader reader = await pragma.ExecuteReaderAsync(ct))
+        {
+            while (await reader.ReadAsync(ct))
+            {
+                if (string.Equals(reader.GetString(1), "rir", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasRir = true;
+                    break;
+                }
+            }
+        }
+        if (!hasRir)
+        {
+            await using SqliteCommand alter = conn.CreateCommand();
+            alter.CommandText = "ALTER TABLE sets ADD COLUMN rir INTEGER NULL;";
+            await alter.ExecuteNonQueryAsync(ct);
+        }
     }
 
     public async Task<ProfileInput> GetProfileAsync(CancellationToken ct = default)
@@ -536,7 +563,9 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
     {
         Dictionary<string, PoolExercise> exercises = new();
         if (training.Exercises.Any(e => e == null || string.IsNullOrWhiteSpace(e.Key) || string.IsNullOrWhiteSpace(e.Name) ||
-                e.Mode == TrainingProgression.CYCLE && e.RepsByStage is not { Count: > 0 } || !exercises.TryAdd(e.Key, e)) ||
+                e.Mode == TrainingProgression.CYCLE && e.RepsByStage is not { Count: > 0 } ||
+                e.Mode == TrainingProgression.DOUBLE && (e.MinReps is not > 0 || e.MaxReps is null || e.MaxReps < e.MinReps) ||
+                !exercises.TryAdd(e.Key, e)) ||
             training.Workouts.Any(w => w == null || string.IsNullOrWhiteSpace(w.Name) || w.ExerciseKeys == null ||
                 w.ExerciseKeys.Any(key => key == null || !exercises.ContainsKey(key))))
         {
@@ -545,7 +574,8 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
         foreach ((string key, ExerciseProgress progress) in training.Progress)
         {
             if (!exercises.TryGetValue(key, out PoolExercise? exercise) || progress == null || progress.Stage < 0 ||
-                progress.Stage >= (exercise.RepsByStage?.Count is > 0 ? exercise.RepsByStage.Count : 1))
+                progress.Stage >= (exercise.RepsByStage?.Count is > 0 ? exercise.RepsByStage.Count : 1) ||
+                progress.WorkingWeight is < 0)
             {
                 throw new InvalidDataException("Invalid exercise progression in backup.");
             }
@@ -633,8 +663,8 @@ ON CONFLICT(id) DO UPDATE SET
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = @"
-INSERT INTO sets (id, workout_id, exercise_id, canonical_key, weight, reps, warmup, pain, technique_issue, duration_seconds, distance, order_index)
-VALUES (@id, @wid, @eid, @ckey, @w, @reps, @wu, @pain, @tech, @dur, @dist, @ord)
+INSERT INTO sets (id, workout_id, exercise_id, canonical_key, weight, reps, warmup, pain, technique_issue, duration_seconds, distance, order_index, rir)
+VALUES (@id, @wid, @eid, @ckey, @w, @reps, @wu, @pain, @tech, @dur, @dist, @ord, @rir)
 ON CONFLICT(id) DO UPDATE SET
     weight = excluded.weight,
     reps = excluded.reps,
@@ -643,7 +673,8 @@ ON CONFLICT(id) DO UPDATE SET
     technique_issue = excluded.technique_issue,
     duration_seconds = excluded.duration_seconds,
     distance = excluded.distance,
-    order_index = excluded.order_index;";
+    order_index = excluded.order_index,
+    rir = excluded.rir;";
         cmd.Parameters.AddWithValue("@id", s.Id.ToString());
         cmd.Parameters.AddWithValue("@wid", workoutId.ToString());
         cmd.Parameters.AddWithValue("@eid", s.ExerciseId.ToString());
@@ -656,6 +687,7 @@ ON CONFLICT(id) DO UPDATE SET
         cmd.Parameters.AddWithValue("@dur", (object?)s.DurationSeconds ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@dist", (object?)s.Distance ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@ord", orderIndex);
+        cmd.Parameters.AddWithValue("@rir", (object?)s.Rir ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 }

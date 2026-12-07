@@ -10,8 +10,9 @@ public static class TrainingImport
         """
         Подготовь JSON для импорта пула упражнений в Stroma. Корневое поле exercises содержит массив.
         У каждого упражнения укажи key (постоянный уникальный ключ), name, sets, startWeight, step, restSeconds,
-        loadUnit (kg, lb, bodyweight или time), mode (cycle, manual, duration или distance) и при необходимости notes, perDumbbell.
+        loadUnit (kg, lb, bodyweight или time), mode (cycle, double, manual, duration или distance) и при необходимости notes, perDumbbell.
         Для cycle укажи repsByStage, например [12, 10, 8, 6]. Вес растёт на step после каждой ступени.
+        Для double укажи minReps и maxReps (например 8 и 12). Вес растёт на step, когда все рабочие подходы достигают maxReps.
         Используй заданные мной стартовые веса. Если вес для упражнения неизвестен, укажи 0.
         Для duration укажи durationSeconds и durationStep в секундах. Для distance укажи distance и distanceStep в метрах.
         Сохрани ключи существующих упражнений. Верни только JSON.
@@ -72,11 +73,12 @@ public static class TrainingImport
             }
             if (exercise.Sets <= 0 || exercise.StartWeight < 0 || exercise.Step <= 0 || exercise.RestSeconds < 0 ||
                 exercise.LoadUnit is not ("kg" or "lb" or "bodyweight" or "time") ||
-                exercise.Mode is not (TrainingProgression.CYCLE or TrainingProgression.DURATION or TrainingProgression.DISTANCE or TrainingProgression.MANUAL) ||
+                exercise.Mode is not (TrainingProgression.CYCLE or TrainingProgression.DOUBLE or TrainingProgression.DURATION or TrainingProgression.DISTANCE or TrainingProgression.MANUAL) ||
                 exercise.RepsByStage?.Any(reps => reps <= 0) == true ||
                 exercise.Mode == TrainingProgression.MANUAL && exercise.RepsByStage is { Count: > 1 } ||
                 exercise.Mode == TrainingProgression.CYCLE && (exercise.RepsByStage is not { Count: > 0 } ||
                     exercise.RepsByStage.Zip(exercise.RepsByStage.Skip(1)).Any(pair => pair.First < pair.Second)) ||
+                exercise.Mode == TrainingProgression.DOUBLE && (exercise.MinReps is not > 0 || exercise.MaxReps is null || exercise.MaxReps < exercise.MinReps) ||
                 exercise.Mode == TrainingProgression.DURATION && (exercise.DurationSeconds is not > 0 || exercise.DurationStep <= 0) ||
                 exercise.Mode == TrainingProgression.DISTANCE && (exercise.Distance is not > 0 || exercise.DistanceStep <= 0))
             {
@@ -132,7 +134,7 @@ public static class TrainingImport
 
     public static bool SameSettings(PoolExercise left, PoolExercise right) =>
         (left with { Name = right.Name, Notes = right.Notes, RestSeconds = right.RestSeconds, RepsByStage = right.RepsByStage }) == right &&
-        (left.Mode is TrainingProgression.DURATION or TrainingProgression.DISTANCE ||
+        (left.Mode is TrainingProgression.DOUBLE or TrainingProgression.DURATION or TrainingProgression.DISTANCE ||
             (left.RepsByStage ?? []).SequenceEqual(right.RepsByStage ?? []));
 
     private static string Normalize(string key) => key.Trim().ToLowerInvariant();

@@ -30,6 +30,7 @@
             <label>Прогрессия
                 <select @bind="_mode" @bind:after="ChangeMode">
                     <option value="cycle">Цикл веса и повторов</option>
+                    <option value="double">Двойная прогрессия (диапазон повторов)</option>
                     <option value="duration">По времени</option>
                     <option value="distance">По дистанции</option>
                     <option value="manual">Ручная</option>
@@ -50,6 +51,13 @@
                 <label>@(_mode == TrainingProgression.CYCLE ? "Повторы по ступеням" : "Повторения")
                     <input @bind="_reps" placeholder="12, 10, 8, 6" />
                 </label>
+            }
+            @if (_mode == TrainingProgression.DOUBLE)
+            {
+                <label>Стартовый вес <input type="number" min="0" step="any" @bind="_startWeight" /></label>
+                <label>Шаг веса <input type="number" min="0" step="any" @bind="_step" /></label>
+                <label>Мин. повторов <input type="number" min="1" @bind="_minReps" /></label>
+                <label>Макс. повторов <input type="number" min="1" @bind="_maxReps" /></label>
             }
             @if (_mode == TrainingProgression.DURATION)
             {
@@ -99,6 +107,10 @@
             {
                 <p class="muted">Цикл @plan.ExerciseCycle · ступень @plan.ExerciseStage из @exercise.RepsByStage!.Count</p>
             }
+            else if (exercise.Mode == TrainingProgression.DOUBLE)
+            {
+                <p class="muted">Двойная прогрессия</p>
+            }
         }
         <button class="small" @onclick="() => Edit(exercise)">Настроить</button>
     </div>
@@ -117,11 +129,14 @@
     private const decimal DEFAULT_DISTANCE_STEP = 25m;
     private const string DEFAULT_REPS = "12, 10, 8, 6";
 
+    private const int DEFAULT_MIN_REPS = 8;
+    private const int DEFAULT_MAX_REPS = 12;
+
     private PoolExercise? _original;
     private bool _editing, _showImport, _perDumbbell, _needsReset, _reset;
     private string _name = "", _key = "", _unit = "", _mode = "", _reps = "", _search = "";
     private string? _notes;
-    private int _sets, _rest, _durationStep;
+    private int _sets, _rest, _durationStep, _minReps = DEFAULT_MIN_REPS, _maxReps = DEFAULT_MAX_REPS;
     private int? _duration;
     private decimal _startWeight, _step, _distanceStep;
     private decimal? _distance;
@@ -140,6 +155,8 @@
         _rest = exercise?.RestSeconds ?? DEFAULT_REST;
         _unit = exercise?.LoadUnit ?? State.Profile.Units;
         _mode = exercise?.Mode ?? TrainingProgression.CYCLE;
+        _minReps = exercise?.MinReps ?? DEFAULT_MIN_REPS;
+        _maxReps = exercise?.MaxReps ?? DEFAULT_MAX_REPS;
         _duration = exercise?.DurationSeconds;
         _durationStep = exercise?.DurationStep ?? DEFAULT_DURATION_STEP;
         _distance = exercise?.Distance;
@@ -169,6 +186,11 @@
         {
             _reps = DEFAULT_REPS;
         }
+        else if (_mode == TrainingProgression.DOUBLE)
+        {
+            if (_minReps <= 0) { _minReps = DEFAULT_MIN_REPS; }
+            if (_maxReps < _minReps) { _maxReps = Math.Max(DEFAULT_MAX_REPS, _minReps); }
+        }
     }
 
     private async Task SaveAsync()
@@ -192,6 +214,11 @@
                 return;
             }
         }
+        if (_mode == TrainingProgression.DOUBLE && (_minReps <= 0 || _maxReps < _minReps))
+        {
+            _errors = new[] { "Укажите корректный диапазон повторов (мин. > 0 и макс. >= мин.)." };
+            return;
+        }
 
         string key = (string.IsNullOrWhiteSpace(_key) ? _name : _key).Trim().ToLowerInvariant();
         if (_original == null && State.Training.Exercises.Any(item => item.Key == key))
@@ -200,7 +227,9 @@
             return;
         }
         PoolExercise exercise = new(key, _name, _sets, _startWeight, _step, reps,
-            _rest, _unit, _mode, _duration, _durationStep, _distance, _distanceStep, _perDumbbell, _notes);
+            _rest, _unit, _mode, _duration, _durationStep, _distance, _distanceStep, _perDumbbell, _notes,
+            MinReps: _mode == TrainingProgression.DOUBLE ? _minReps : null,
+            MaxReps: _mode == TrainingProgression.DOUBLE ? _maxReps : null);
         _needsReset = _original != null && !TrainingImport.SameSettings(_original, exercise);
         (TrainingLibrary? next, _errors) = TrainingImport.MergeExercises(new[] { exercise }, State.Training, _needsReset && _reset);
         if (next != null && await State.SaveTrainingAsync(next))

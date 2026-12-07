@@ -139,10 +139,29 @@ public sealed class SportAppState
                 }
                 exercises.Add(TrainingProgression.Resolve(exercise, Training.ProgressFor(key)));
             }
-            WorkoutPlan plan = Adaptation.Apply(
-                new WorkoutPlan(template?.Id ?? Guid.NewGuid(), string.IsNullOrWhiteSpace(name) ? "Своя тренировка" : name.Trim(),
-                    exercises, template?.Notes), Profile.AdaptationWeek);
-            WorkoutDocument workout = new(Guid.NewGuid(), Guid.Empty, 0, plan, DateTimeOffset.UtcNow, null, new(), 1);
+            bool adapting = Profile.AdaptationWeek is >= 1 and <= 4;
+            MesocycleState? meso = adapting ? null : Training.Mesocycle;
+            WorkoutPlan rawPlan = new(
+                template?.Id ?? Guid.NewGuid(),
+                string.IsNullOrWhiteSpace(name) ? "Своя тренировка" : name.Trim(),
+                exercises,
+                template?.Notes);
+            WorkoutPlan plan = adapting
+                ? Adaptation.Apply(rawPlan, Profile.AdaptationWeek)
+                : MesocycleEngine.Apply(rawPlan, meso);
+            WorkoutDocument workout = new(
+                Guid.NewGuid(),
+                Guid.Empty,
+                0,
+                plan,
+                DateTimeOffset.UtcNow,
+                null,
+                new(),
+                1,
+                IsDeload: meso?.IsDeloadWeek == true,
+                MesocycleNumber: meso?.Number,
+                MesocycleWeek: meso?.CurrentWeek,
+                TargetRir: meso == null ? null : MesocycleEngine.TargetRir(meso));
             await _repo.SaveWorkoutAsync(workout, ct);
             ActiveWorkout = workout;
             Section = "Тренировка";
@@ -156,8 +175,34 @@ public sealed class SportAppState
     }
 
     public static bool NeedsStartingWeight(PoolExercise exercise) =>
-        exercise.Mode == TrainingProgression.CYCLE && exercise.StartWeight <= 0 &&
+        exercise.Mode is TrainingProgression.CYCLE or TrainingProgression.DOUBLE &&
+        exercise.StartWeight <= 0 &&
         exercise.LoadUnit != "bodyweight";
+
+    public async Task<bool> StartMesocycleAsync(int workingWeeks = 5, CancellationToken ct = default)
+    {
+        int weeks = Math.Clamp(workingWeeks, 2, 12);
+        int nextNumber = Training.Mesocycle == null ? 1 : Training.Mesocycle.Number + 1;
+        MesocycleState next = new(Number: nextNumber, WorkingWeeks: weeks, CurrentWeek: 1, IsDeloadWeek: false, WeekStartedAt: DateTimeOffset.UtcNow);
+        return await SaveTrainingAsync(Training with { Mesocycle = next }, ct);
+    }
+
+    public async Task<bool> AdvanceMesocycleWeekAsync(CancellationToken ct = default)
+    {
+        if (Training.Mesocycle == null) { return false; }
+        MesocycleState next = MesocycleEngine.AdvanceWeek(Training.Mesocycle, DateTimeOffset.UtcNow);
+        return await SaveTrainingAsync(Training with { Mesocycle = next }, ct);
+    }
+
+    public async Task<bool> StartEarlyDeloadAsync(CancellationToken ct = default)
+    {
+        if (Training.Mesocycle == null) { return false; }
+        MesocycleState next = MesocycleEngine.StartEarlyDeload(Training.Mesocycle, DateTimeOffset.UtcNow);
+        return await SaveTrainingAsync(Training with { Mesocycle = next }, ct);
+    }
+
+    public async Task<bool> DisableMesocycleAsync(CancellationToken ct = default) =>
+        await SaveTrainingAsync(Training with { Mesocycle = null }, ct);
 
     public async Task<bool> SaveSetAsync(SetInput set, CancellationToken ct = default)
     {
@@ -254,7 +299,9 @@ public sealed class SportAppState
                     return false;
                 }
                 ExercisePlan resolved = TrainingProgression.Resolve(replacement, Training.ProgressFor(replacementKey));
-                ExercisePlan adapted = Adaptation.Apply(resolved, Profile.AdaptationWeek);
+                ExercisePlan adapted = Profile.AdaptationWeek is >= 1 and <= 4
+                    ? Adaptation.Apply(resolved, Profile.AdaptationWeek)
+                    : MesocycleEngine.Apply(resolved, active.IsDeload ? (Training.Mesocycle ?? new MesocycleState(IsDeloadWeek: true)) : Training.Mesocycle);
                 plan = active.Plan with { Exercises = active.Plan.Exercises.Select(e => e.Id == exerciseId ? adapted : e).ToList() };
                 skipped.Remove(exerciseId);
             }

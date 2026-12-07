@@ -58,7 +58,8 @@ public sealed record SetInput(
     int Version = 0,
     int? DurationSeconds = null,
     decimal? Distance = null,
-    DateTimeOffset? RecordedAt = null
+    DateTimeOffset? RecordedAt = null,
+    int? Rir = null
 );
 
 public sealed record WorkoutDocument(
@@ -74,7 +75,11 @@ public sealed record WorkoutDocument(
     string? Notes = null,
     List<Guid>? SkippedExerciseIds = null,
     Dictionary<Guid, string>? ReplacedExercises = null,
-    int? PostCardioMinutes = null
+    int? PostCardioMinutes = null,
+    bool IsDeload = false,
+    int? MesocycleNumber = null,
+    int? MesocycleWeek = null,
+    string? TargetRir = null
 );
 
 public sealed record Recommendation(
@@ -85,7 +90,8 @@ public sealed record Recommendation(
     int? Sets = null,
     int? DurationSeconds = null,
     decimal? Distance = null,
-    int? WaveIndex = null
+    int? WaveIndex = null,
+    bool IsStagnating = false
 );
 
 public sealed record ProfileInput(
@@ -170,6 +176,13 @@ public sealed record ExerciseInfo(
 );
 
 public sealed record MuscleVolumeStat(string MuscleGroup, int DirectSets, int IndirectSets);
+
+public sealed record WeeklyMuscleVolumeStat(
+    string MuscleGroup,
+    int TotalDirectSets,
+    int TotalIndirectSets,
+    decimal DirectSetsPerWeek,
+    decimal IndirectSetsPerWeek);
 
 public sealed record CalorieRecommendation(bool HasEnoughData, int? SuggestedCalories, string Reason);
 

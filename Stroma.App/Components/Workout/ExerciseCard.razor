@@ -26,6 +26,14 @@
                 {
                     <span> · цикл @Exercise.ExerciseCycle, ступень @Exercise.ExerciseStage</span>
                 }
+                @if (!string.IsNullOrWhiteSpace(State.ActiveWorkout.TargetRir))
+                {
+                    <span class="badge" style="margin-left:.35rem;">RIR @State.ActiveWorkout.TargetRir</span>
+                }
+                @if (State.ActiveWorkout.IsDeload)
+                {
+                    <span class="badge warn" style="margin-left:.35rem;">ДЕЛОУД</span>
+                }
             </p>
         </div>
         @if (isSkipped)
@@ -44,6 +52,9 @@
         </details>
     }
 
+    @{
+        (string prevSetText, string? prevSummary) = PreviousAttemptInfo(workingCount);
+    }
     <div class="comparison">
         <div>
             <small>ПЛАН</small>
@@ -51,7 +62,11 @@
         </div>
         <div>
             <small>ПРОШЛЫЙ РАЗ</small>
-            <strong>@PreviousSetText(workingCount)</strong>
+            <strong>@prevSetText</strong>
+            @if (!string.IsNullOrEmpty(prevSummary))
+            {
+                <span class="muted" style="font-size:.76rem;margin-top:.15rem;">@prevSummary</span>
+            }
         </div>
     </div>
 
@@ -94,6 +109,21 @@
         <label><input type="checkbox" @bind="_pain" /> Боль</label>
         <label><input type="checkbox" @bind="_technique" /> Нарушение техники</label>
     </div>
+
+    @if (!_warmup)
+    {
+        <div class="inline-row" style="justify-content:space-between;margin:.45rem 0;">
+            <span class="muted" style="font-size:.86rem;">RIR (в запасе)</span>
+            <div class="chip-group">
+                <button type="button" class="chip @(_rir == null ? "selected" : "")" @onclick="() => _rir = null">—</button>
+                <button type="button" class="chip @(_rir == 0 ? "selected" : "")" @onclick="() => _rir = 0">0</button>
+                <button type="button" class="chip @(_rir == 1 ? "selected" : "")" @onclick="() => _rir = 1">1</button>
+                <button type="button" class="chip @(_rir == 2 ? "selected" : "")" @onclick="() => _rir = 2">2</button>
+                <button type="button" class="chip @(_rir == 3 ? "selected" : "")" @onclick="() => _rir = 3">3</button>
+                <button type="button" class="chip @(_rir >= 4 ? "selected" : "")" @onclick="() => _rir = 4">4+</button>
+            </div>
+        </div>
+    }
 
     <div class="actions">
         <button class="primary wide" disabled="@(isSkipped || _savingSet)" @onclick="CompleteSetAsync">
@@ -151,6 +181,7 @@
                     <div>
                         <strong>#@num</strong>
                         @if (s.Warmup) { <span class="badge" style="margin-left:.3rem;">разм.</span> }
+                        @if (s.Rir.HasValue) { <span class="badge" style="margin-left:.3rem;">RIR @(s.Rir.Value >= 4 ? "4+" : s.Rir.Value.ToString())</span> }
                         @if (s.Pain) { <span class="badge warn" style="margin-left:.3rem;">боль</span> }
                         @if (s.TechniqueIssue) { <span class="badge warn" style="margin-left:.3rem;">техника</span> }
                         <span style="margin-left:.4rem;">
@@ -177,7 +208,7 @@
     private Guid? _editingSetId;
     private decimal _weight;
     private int _reps;
-    private int? _durationSeconds;
+    private int? _durationSeconds, _rir;
     private decimal? _distance;
     private bool _warmup, _pain, _technique, _showReplace;
     private string _replaceKey = "";
@@ -205,6 +236,7 @@
         _reps = last?.Reps ?? Exercise.MinReps;
         _durationSeconds = Exercise.TargetDurationSeconds;
         _distance = Exercise.TargetDistance;
+        _rir = null;
         _warmup = _pain = _technique = false;
     }
 
@@ -228,6 +260,7 @@
         _technique = set.TechniqueIssue;
         _durationSeconds = set.DurationSeconds;
         _distance = set.Distance;
+        _rir = set.Rir;
     }
 
     private void CancelEdit()
@@ -259,7 +292,8 @@
                         Pain = _pain,
                         TechniqueIssue = _technique,
                         DurationSeconds = _durationSeconds,
-                        Distance = _distance
+                        Distance = _distance,
+                        Rir = _warmup ? null : _rir
                     });
                 }
                 _editingSetId = null;
@@ -276,7 +310,8 @@
                 _pain,
                 _technique,
                 DurationSeconds: _durationSeconds,
-                Distance: _distance);
+                Distance: _distance,
+                Rir: _warmup ? null : _rir);
 
             if (!await State.SaveSetAsync(newSet))
             {
@@ -289,6 +324,7 @@
             }
 
             _warmup = _pain = _technique = false;
+            _rir = null;
             await OnSetSaved.InvokeAsync();
         }
         finally
@@ -317,7 +353,7 @@
 
     private string PlannedValueText => TrainingTargetText.Plan(Exercise with { LoadUnit = LoadUnit });
 
-    private string PreviousSetText(int setIndex)
+    private (string SetText, string? Summary) PreviousAttemptInfo(int setIndex)
     {
         WorkoutDocument active = State.ActiveWorkout!;
         string key = TrainingMigration.HistoryKey(active, Exercise, State.Training.LegacyKeys);
@@ -325,21 +361,34 @@
             State.History, key, active with { CompletedAt = active.StartedAt }, State.Training.LegacyKeys);
         if (attempt is not { } previous)
         {
-            return "Нет данных";
+            return ("Нет данных", null);
         }
-        SetInput? set = previous.Workout.Sets.Where(s => s.ExerciseId == previous.Plan.Id && !s.Warmup)
-            .Skip(setIndex).FirstOrDefault();
+        List<SetInput> prevWorking = previous.Workout.Sets
+            .Where(s => s.ExerciseId == previous.Plan.Id && !s.Warmup)
+            .ToList();
+        string loadUnit = previous.Plan.ProgressRevision.HasValue ? previous.Plan.LoadUnit : State.Profile.Units;
+
+        string? summary = null;
+        if (Exercise.ProgressionMode is TrainingProgression.DOUBLE or TrainingProgression.CYCLE && prevWorking.Count > 0)
+        {
+            int totalReps = prevWorking.Sum(s => s.Reps);
+            bool sameWeight = prevWorking.All(s => s.Weight == prevWorking[0].Weight);
+            summary = sameWeight
+                ? $"{TrainingTargetText.Weight(prevWorking[0].Weight, loadUnit)}: {string.Join(", ", prevWorking.Select(s => s.Reps))} ({totalReps} повт.)"
+                : $"{string.Join(", ", prevWorking.Select(s => $"{TrainingTargetText.Weight(s.Weight, loadUnit)}×{s.Reps}"))} ({totalReps} повт.)";
+        }
+
+        SetInput? set = prevWorking.Skip(setIndex).FirstOrDefault();
         if (set == null)
         {
-            return "Нет данных";
+            return ("Нет данных", summary);
         }
-        string loadUnit = previous.Plan.ProgressRevision.HasValue ? previous.Plan.LoadUnit : State.Profile.Units;
         string result = previous.Plan.ProgressionMode switch
         {
             TrainingProgression.DURATION => $"{set.DurationSeconds} с",
             TrainingProgression.DISTANCE => $"{set.Distance} м",
             _ => $"{TrainingTargetText.Weight(set.Weight, loadUnit)} × {set.Reps}"
         };
-        return $"{previous.Workout.StartedAt.ToLocalTime():dd.MM} · {result}";
+        return ($"{previous.Workout.StartedAt.ToLocalTime():dd.MM} · {result}", summary);
     }
 }

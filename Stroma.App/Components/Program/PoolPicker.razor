@@ -14,7 +14,10 @@
                     @if (ShowTargets)
                     {
                         ExercisePlan plan = TrainingProgression.Resolve(exercise, State.Training.ProgressFor(exercise.Key));
-                        <div class="muted">@(SportAppState.NeedsStartingWeight(exercise) ? "Укажите стартовый вес в пуле" : TrainingTargetText.Plan(Adaptation.Apply(plan, State.Profile.AdaptationWeek)))</div>
+                        ExercisePlan effective = State.Profile.AdaptationWeek is >= 1 and <= 4
+                            ? Adaptation.Apply(plan, State.Profile.AdaptationWeek)
+                            : MesocycleEngine.Apply(plan, State.Training.Mesocycle);
+                        <div class="muted">@(SportAppState.NeedsStartingWeight(exercise) ? "Укажите стартовый вес в пуле" : TrainingTargetText.Plan(effective))</div>
                     }
                     <div class="actions">
                         <button class="small" disabled="@(index == 0)" @onclick="() => MoveAsync(index, -1)" aria-label="Выше">↑</button>

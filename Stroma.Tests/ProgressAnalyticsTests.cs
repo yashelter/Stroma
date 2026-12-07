@@ -60,4 +60,64 @@ public sealed class ProgressAnalyticsTests
         IReadOnlyList<ChartPoint> points = ProgressAnalytics.EstimatedOneRepMax(new[] { workout }, "Жим", localDay.Date, localDay.Date);
         Assert.Single(points); Assert.Equal(100m, points[0].Value);
     }
+
+    [Fact]
+    public void MuscleDistributionSplitsByConjunctionWithoutBreakingWordsContainingLetterI()
+    {
+        DateTime localDay = new(2026, 5, 6, 12, 0, 0, DateTimeKind.Local); // Wednesday
+        DateTimeOffset start = new(localDay);
+        Guid benchId = Guid.NewGuid();
+        ExercisePlan bench = new(benchId, "Жим лёжа", 3, 8, 12, 60m, 2.5m, 120);
+        WorkoutDocument workout = new(
+            Guid.NewGuid(), Guid.Empty, 0, new WorkoutPlan(Guid.NewGuid(), "А", [bench]),
+            start, start.AddHours(1),
+            [
+                new SetInput(Guid.NewGuid(), benchId, 40m, 8, true, false, false),
+                new SetInput(Guid.NewGuid(), benchId, 60m, 10, false, false, false),
+                new SetInput(Guid.NewGuid(), benchId, 60m, 10, false, false, false),
+                new SetInput(Guid.NewGuid(), benchId, 60m, 10, false, false, false)
+            ], 1);
+
+        IReadOnlyList<MuscleVolumeStat> stats = ProgressAnalytics.MuscleDistribution([workout], localDay.Date, localDay.Date);
+        Assert.Contains(stats, s => s.MuscleGroup == "Грудь" && s.DirectSets == 3 && s.IndirectSets == 0);
+        Assert.Contains(stats, s => s.MuscleGroup == "Трицепс" && s.DirectSets == 3 && s.IndirectSets == 0);
+        Assert.Contains(stats, s => s.MuscleGroup == "Передние дельты" && s.DirectSets == 0 && s.IndirectSets == 3);
+        Assert.DoesNotContain(stats, s => s.MuscleGroup.Contains("Тр") && s.MuscleGroup != "Трицепс");
+
+        // CurrentWeekMuscleDistribution includes workouts from the same Mon-Sun week and excludes prior weeks
+        WorkoutDocument priorWeek = workout with
+        {
+            Id = Guid.NewGuid(),
+            StartedAt = start.AddDays(-7),
+            CompletedAt = start.AddDays(-7).AddHours(1)
+        };
+        IReadOnlyList<MuscleVolumeStat> weekStats = ProgressAnalytics.CurrentWeekMuscleDistribution([workout, priorWeek], localDay);
+        Assert.Equal(3, weekStats.Single(s => s.MuscleGroup == "Грудь").DirectSets);
+
+        // WeeklyAverageMuscleDistribution: <=7 days returns actual sets; >7 days returns weekly average
+        IReadOnlyList<WeeklyMuscleVolumeStat> sevenDay = ProgressAnalytics.WeeklyAverageMuscleDistribution(
+            [workout, priorWeek], localDay.Date.AddDays(-6), localDay.Date);
+        WeeklyMuscleVolumeStat chest7 = sevenDay.Single(s => s.MuscleGroup == "Грудь");
+        Assert.Equal(3, chest7.TotalDirectSets);
+        Assert.Equal(3m, chest7.DirectSetsPerWeek);
+
+        WorkoutDocument twoWeeksAgo = workout with
+        {
+            Id = Guid.NewGuid(),
+            StartedAt = start.AddDays(-13),
+            CompletedAt = start.AddDays(-13).AddHours(1)
+        };
+        IReadOnlyList<WeeklyMuscleVolumeStat> fourteenDay = ProgressAnalytics.WeeklyAverageMuscleDistribution(
+            [workout, twoWeeksAgo], localDay.Date.AddDays(-13), localDay.Date);
+        WeeklyMuscleVolumeStat chest14 = fourteenDay.Single(s => s.MuscleGroup == "Грудь");
+        Assert.Equal(6, chest14.TotalDirectSets);
+        Assert.Equal(3m, chest14.DirectSetsPerWeek);
+
+        // For a new user with a 30-day filter whose first workout was 2 days ago, empty earlier weeks do not dilute the weekly average
+        IReadOnlyList<WeeklyMuscleVolumeStat> monthForNewUser = ProgressAnalytics.WeeklyAverageMuscleDistribution(
+            [workout], localDay.Date.AddDays(-29), localDay.Date);
+        WeeklyMuscleVolumeStat chestNewUser = monthForNewUser.Single(s => s.MuscleGroup == "Грудь");
+        Assert.Equal(3, chestNewUser.TotalDirectSets);
+        Assert.Equal(3m, chestNewUser.DirectSetsPerWeek);
+    }
 }

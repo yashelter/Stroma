@@ -65,30 +65,76 @@
 </div>
 
 @{
-    IReadOnlyList<MuscleVolumeStat> muscles = ProgressAnalytics.MuscleDistribution(State.History, PeriodStart, PeriodEnd, State.CustomExercises);
-    int maxMuscle = Math.Max(1, muscles.Select(m => m.DirectSets + m.IndirectSets).DefaultIfEmpty(1).Max());
+    IReadOnlyList<WeeklyMuscleVolumeStat> muscles = ProgressAnalytics.WeeklyAverageMuscleDistribution(State.History, PeriodStart, PeriodEnd, State.CustomExercises);
+    DateTime effectiveStart = _period == "all"
+        ? (PeriodWorkouts.Count > 0 ? PeriodWorkouts.Min(w => w.StartedAt.ToLocalTime().Date) : PeriodEnd)
+        : PeriodStart;
+    int periodDays = Math.Max(1, (PeriodEnd - effectiveStart).Days + 1);
+    bool isMultiWeek = periodDays > 7;
+    bool showWeekly = !isMultiWeek || _musclePerWeek;
+    double maxMuscle = showWeekly
+        ? Math.Max(20.0, muscles.Select(m => (double)(m.DirectSetsPerWeek + m.IndirectSetsPerWeek)).DefaultIfEmpty(20.0).Max())
+        : Math.Max(1.0, muscles.Select(m => (double)(m.TotalDirectSets + m.TotalIndirectSets)).DefaultIfEmpty(1.0).Max());
 }
 <div class="panel">
-    <h2>Подходы по мышечным группам</h2>
-    <p class="muted">Тёмный — прямые подходы, светлый — косвенные.</p>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;">
+        <h2 style="margin:0;">Подходы по мышечным группам</h2>
+        @if (isMultiWeek)
+        {
+            <div class="chip-group">
+                <button type="button" class="chip @(_musclePerWeek ? "selected" : "")" @onclick="() => _musclePerWeek = true">В среднем / нед</button>
+                <button type="button" class="chip @(!_musclePerWeek ? "selected" : "")" @onclick="() => _musclePerWeek = false">Всего за период</button>
+            </div>
+        }
+    </div>
+    <p class="muted" style="margin-top:.35rem;">Тёмный — прямые подходы, светлый — косвенные. Ориентир гипертрофии: 10–20 раб. подходов/нед.</p>
     @if (muscles.Count == 0)
     {
         <p class="muted">Нет данных за выбранный период.</p>
     }
     else
     {
-        @foreach (MuscleVolumeStat m in muscles)
+        @foreach (WeeklyMuscleVolumeStat m in muscles)
         {
-            int directPct = (int)Math.Round(m.DirectSets * 100.0 / maxMuscle);
-            int indirectPct = (int)Math.Round(m.IndirectSets * 100.0 / maxMuscle);
+            decimal directVal = showWeekly ? m.DirectSetsPerWeek : m.TotalDirectSets;
+            decimal indirectVal = showWeekly ? m.IndirectSetsPerWeek : m.TotalIndirectSets;
+            int directPct = (int)Math.Round((double)directVal * 100.0 / maxMuscle);
+            int indirectPct = (int)Math.Round((double)indirectVal * 100.0 / maxMuscle);
             <div class="muscle-bar">
-                <div style="display:flex;justify-content:space-between;font-size:.85rem;">
-                    <strong>@m.MuscleGroup</strong>
-                    <span class="muted">@m.DirectSets прям. + @m.IndirectSets косв.</span>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:.4rem;font-size:.85rem;flex-wrap:wrap;">
+                    <div>
+                        <strong>@m.MuscleGroup</strong>
+                        @if (showWeekly)
+                        {
+                            if (m.DirectSetsPerWeek >= 10m && m.DirectSetsPerWeek <= 20m)
+                            {
+                                <span class="badge ok" style="margin-left:.35rem;">10–20/нед</span>
+                            }
+                            else if (m.DirectSetsPerWeek > 20m)
+                            {
+                                <span class="badge warn" style="margin-left:.35rem;">&gt;20/нед</span>
+                            }
+                        }
+                    </div>
+                    @if (showWeekly)
+                    {
+                        <span class="muted">@m.DirectSetsPerWeek.ToString("0.#") прям. + @m.IndirectSetsPerWeek.ToString("0.#") косв. / нед</span>
+                    }
+                    else
+                    {
+                        <span class="muted">@m.TotalDirectSets прям. + @m.TotalIndirectSets косв. (~@m.DirectSetsPerWeek.ToString("0.#")/нед)</span>
+                    }
                 </div>
-                <div class="muscle-track">
+                <div class="muscle-track" style="position:relative;">
                     <div class="muscle-direct" style="width:@(directPct)%"></div>
                     <div class="muscle-indirect" style="width:@(indirectPct)%"></div>
+                    @if (showWeekly)
+                    {
+                        int minTargetPct = (int)Math.Round(10.0 * 100.0 / maxMuscle);
+                        int maxTargetPct = (int)Math.Round(20.0 * 100.0 / maxMuscle);
+                        <div title="Ориентир: 10 подх./нед" style="position:absolute;top:0;bottom:0;left:@(minTargetPct)%;width:2px;background:var(--accent-text);opacity:.45;"></div>
+                        <div title="Ориентир: 20 подх./нед" style="position:absolute;top:0;bottom:0;left:@(maxTargetPct)%;width:2px;background:var(--accent-text);opacity:.45;"></div>
+                    }
                 </div>
             </div>
         }
@@ -178,7 +224,7 @@
 @code {
     private string _period = "month", _exerciseKey = "", _wellbeing = "";
     private DateTime? _from, _to;
-    private bool _showAnalysis;
+    private bool _showAnalysis, _musclePerWeek = true;
     private decimal? _weight, _waist, _chest, _shoulders, _arms, _thigh, _protein, _fat, _carbs, _sleep;
     private int? _calories, _fatigue;
 

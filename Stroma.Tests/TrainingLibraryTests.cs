@@ -168,16 +168,143 @@ public sealed class TrainingLibraryTests
     }
 
     [Fact]
-    public void LegacySetIgnoresRetiredFieldAndRetainsOtherValues()
+    public void SetDeserializesOptionalRirAndDefaultsToNullWhenMissing()
     {
-        SetInput? set = JsonSerializer.Deserialize<SetInput>("""
+        SetInput? withRir = JsonSerializer.Deserialize<SetInput>("""
             {"Weight":40,"Reps":10,"Rir":2,"Warmup":false,"Pain":true,"TechniqueIssue":false}
             """);
-        Assert.NotNull(set);
-        Assert.Equal(40m, set.Weight);
-        Assert.Equal(10, set.Reps);
-        Assert.True(set.Pain);
-        Assert.DoesNotContain("Rir", JsonSerializer.Serialize(set));
+        Assert.NotNull(withRir);
+        Assert.Equal(40m, withRir.Weight);
+        Assert.Equal(10, withRir.Reps);
+        Assert.True(withRir.Pain);
+        Assert.Equal(2, withRir.Rir);
+
+        SetInput? withoutRir = JsonSerializer.Deserialize<SetInput>("""
+            {"Weight":40,"Reps":10,"Warmup":false,"Pain":false,"TechniqueIssue":false}
+            """);
+        Assert.NotNull(withoutRir);
+        Assert.Null(withoutRir.Rir);
+    }
+
+    [Fact]
+    public void DoubleProgressionGrowsRepsThenIncreasesWeightAndDetectsStagnation()
+    {
+        PoolExercise curl = new("curl", "Бицепс", 3, 20m, 2.5m, Mode: TrainingProgression.DOUBLE, MinReps: 8, MaxReps: 12);
+        ExerciseProgress progress = new();
+
+        ExercisePlan firstPlan = TrainingProgression.Resolve(curl, progress);
+        Assert.Equal(20m, firstPlan.Weight);
+        Assert.Equal(8, firstPlan.MinReps);
+        Assert.Equal(12, firstPlan.MaxReps);
+        Assert.Null(firstPlan.ExerciseCycle);
+        Assert.Null(firstPlan.ExerciseStage);
+
+        // 1. First session: 8, 8, 8 (sum 24) -> keep weight
+        WorkoutDocument w1 = Session(firstPlan, 1, 8, 8, 8);
+        (Recommendation rec1, ExerciseProgress? next1) = TrainingProgression.Recommend(curl, progress, w1, firstPlan, [w1]);
+        Assert.Null(next1);
+        Assert.Equal(20m, rec1.Weight);
+        Assert.False(rec1.IsStagnating);
+
+        // 2. Second session: 9, 9, 8 (sum 26, +2 reps) -> keep weight with delta in reason
+        WorkoutDocument w2 = Session(firstPlan, 2, 9, 9, 8);
+        (Recommendation rec2, ExerciseProgress? next2) = TrainingProgression.Recommend(curl, progress, w2, firstPlan, [w1, w2]);
+        Assert.Null(next2);
+        Assert.Equal(20m, rec2.Weight);
+        Assert.False(rec2.IsStagnating);
+        Assert.Contains("+2", rec2.Reason);
+
+        // 3. Third session: 9, 9, 8 again (first repeat without growth) -> calm hint, NOT stagnating yet
+        WorkoutDocument w3 = Session(firstPlan, 3, 9, 9, 8);
+        (Recommendation rec3, ExerciseProgress? next3) = TrainingProgression.Recommend(curl, progress, w3, firstPlan, [w1, w2, w3]);
+        Assert.Null(next3);
+        Assert.Equal(20m, rec3.Weight);
+        Assert.False(rec3.IsStagnating);
+        Assert.Contains("Без прибавки", rec3.Reason);
+
+        // 4. Fourth session: 9, 9, 8 again (2 sessions in a row without rep growth) -> stagnation flag
+        WorkoutDocument w4 = Session(firstPlan, 4, 9, 9, 8);
+        (Recommendation rec4, ExerciseProgress? next4) = TrainingProgression.Recommend(curl, progress, w4, firstPlan, [w1, w2, w3, w4]);
+        Assert.Null(next4);
+        Assert.Equal(20m, rec4.Weight);
+        Assert.True(rec4.IsStagnating);
+
+        // 5. Incomplete top range (12, 12, 11) -> does NOT raise weight
+        WorkoutDocument w5 = Session(firstPlan, 5, 12, 12, 11);
+        (Recommendation rec5, ExerciseProgress? next5) = TrainingProgression.Recommend(curl, progress, w5, firstPlan, [w1, w2, w3, w4, w5]);
+        Assert.Null(next5);
+        Assert.Equal(20m, rec5.Weight);
+        Assert.False(rec5.IsStagnating);
+
+        // 6. All working sets >= MaxReps (ignoring warmup) -> +Step and reset to MinReps
+        WorkoutDocument w6 = Session(firstPlan, 6, 6, 12, 12, 12);
+        w6.Sets[0] = w6.Sets[0] with { Weight = 10m, Warmup = true };
+        (Recommendation rec6, ExerciseProgress? next6) = TrainingProgression.Recommend(curl, progress, w6, firstPlan, [w1, w2, w3, w4, w5, w6]);
+        Assert.NotNull(next6);
+        Assert.Equal(22.5m, rec6.Weight);
+        Assert.Equal(8, rec6.Reps);
+        Assert.Equal(22.5m, next6.WorkingWeight);
+
+        ExercisePlan bumpedPlan = TrainingProgression.Resolve(curl, next6);
+        Assert.Equal(22.5m, bumpedPlan.Weight);
+        Assert.Equal(8, bumpedPlan.MinReps);
+        Assert.Equal(12, bumpedPlan.MaxReps);
+    }
+
+    [Fact]
+    public void DoubleProgressionImportValidatesRepBoundsAndPreservesProgressOnRename()
+    {
+        TrainingLibrary? invalid = TrainingImport.Parse("""
+            {"exercises":[{"key":"curl","name":"Бицепс","sets":3,"startWeight":20,"step":2.5,"mode":"double","minReps":12,"maxReps":8}]}
+            """, TrainingLibrary.Empty, exercises: true).Library;
+        Assert.Null(invalid);
+
+        TrainingLibrary? valid = TrainingImport.Parse("""
+            {"exercises":[{"key":"curl","name":"Бицепс","sets":3,"startWeight":20,"step":2.5,"mode":"double","minReps":8,"maxReps":12}]}
+            """, TrainingLibrary.Empty, exercises: true).Library;
+        Assert.NotNull(valid);
+        PoolExercise curl = Assert.Single(valid.Exercises);
+        Assert.Equal(TrainingProgression.DOUBLE, curl.Mode);
+        Assert.Equal(8, curl.MinReps);
+        Assert.Equal(12, curl.MaxReps);
+
+        ExerciseProgress progress = new(Revision: 2, WorkingWeight: 22.5m);
+        valid.Progress["curl"] = progress;
+        TrainingLibrary? renamed = TrainingImport.MergeExercises([curl with { Name = "Подъём на бицепс" }], valid).Library;
+        Assert.NotNull(renamed);
+        Assert.Equal(progress, renamed.ProgressFor("curl"));
+        Assert.Null(TrainingImport.MergeExercises([curl with { MaxReps = 15 }], renamed).Library);
+    }
+
+    [Fact]
+    public void FindPreviousAttemptIgnoresDeloadWorkoutsByDefault()
+    {
+        PoolExercise press = new("press", "Жим", 3, 60m, 2.5m, Mode: TrainingProgression.DOUBLE, MinReps: 8, MaxReps: 12);
+        ExercisePlan workingPlan = TrainingProgression.Resolve(press, new ExerciseProgress());
+        ExercisePlan deloadPlan = MesocycleEngine.Apply(workingPlan, new MesocycleState(IsDeloadWeek: true));
+
+        WorkoutDocument working1 = Session(workingPlan, 1, 9, 9, 9);
+        WorkoutDocument working2 = Session(workingPlan, 2, 9, 9, 9);
+        WorkoutDocument deload = Session(deloadPlan, 3, 9, 9) with { IsDeload = true };
+        WorkoutDocument current = Session(workingPlan, 4, 9, 9, 9);
+
+        (WorkoutDocument Workout, ExercisePlan Plan)? prev =
+            TrainingProgression.FindPreviousAttempt([working1, working2, deload, current], press.Key, current);
+        Assert.NotNull(prev);
+        Assert.Equal(working2.Id, prev.Value.Workout.Id);
+
+        (WorkoutDocument Workout, ExercisePlan Plan)? prevIncludingDeload =
+            TrainingProgression.FindPreviousAttempt([working1, working2, deload, current], press.Key, current, ignoreDeload: false);
+        Assert.NotNull(prevIncludingDeload);
+        Assert.Equal(deload.Id, prevIncludingDeload.Value.Workout.Id);
+
+        // Deload session gets explicit deload reason
+        Recommendation deloadRec = TrainingProgression.Recommend(press, new ExerciseProgress(), deload, deloadPlan, [working1, working2, deload]).Recommendation;
+        Assert.Contains("Разгрузочная неделя (делоуд)", deloadRec.Reason);
+
+        // Stagnation check ignores deload and compares current -> working2 -> working1
+        Recommendation rec = TrainingProgression.Recommend(press, new ExerciseProgress(), current, workingPlan, [working1, working2, deload, current]).Recommendation;
+        Assert.True(rec.IsStagnating);
     }
 
     private static WorkoutDocument Session(ExercisePlan plan, int day, params int[] reps)

@@ -31,4 +31,48 @@ public sealed class XlsxExporterTests
         Assert.NotNull(zip.GetEntry("xl/worksheets/sheet1.xml"));
         Assert.NotNull(zip.GetEntry("xl/worksheets/sheet9.xml"));
     }
+
+    [Fact]
+    public void BuildSheetsIncludesDoubleProgressionDeloadRirAndMesocycleContext()
+    {
+        PoolExercise curl = new("curl", "Бицепс", 3, 20m, 2.5m, Mode: TrainingProgression.DOUBLE, MinReps: 8, MaxReps: 12);
+        ExerciseProgress progress = new(Revision: 1, WorkingWeight: 22.5m);
+        MesocycleState meso = new(Number: 2, WorkingWeeks: 5, CurrentWeek: 3, IsDeloadWeek: false);
+        TrainingLibrary library = new([curl], [], new() { ["curl"] = progress }, Mesocycle: meso);
+
+        ExercisePlan plan = TrainingProgression.Resolve(curl, progress);
+        WorkoutDocument workout = new(
+            Guid.NewGuid(), Guid.Empty, 0, new WorkoutPlan(Guid.NewGuid(), "А", [plan]),
+            DateTimeOffset.UtcNow.AddMinutes(-30), DateTimeOffset.UtcNow,
+            [new SetInput(Guid.NewGuid(), plan.Id, 22.5m, 10, false, false, false, Rir: 2)], 1,
+            IsDeload: true, MesocycleNumber: 2, MesocycleWeek: 5, TargetRir: "4–5");
+
+        SportBackup backup = new(2, DateTimeOffset.UtcNow,
+            new("Test", 28, 178m, 78m, "Гипертрофия", "Europe/Moscow"),
+            [], [workout], [], [], [], [], library);
+
+        List<(string Name, List<object?[]> Rows)> sheets = XlsxExporter.BuildSheets(backup);
+
+        List<object?[]> exSheet = sheets.Single(s => s.Name == "Упражнения").Rows;
+        Assert.Equal("8–12", exSheet[1][5]);
+        Assert.Equal(22.5m, exSheet[1][10]);
+        Assert.Equal("8–12", exSheet[1][11]);
+
+        List<object?[]> sessions = sheets.Single(s => s.Name == "Sessions").Rows;
+        Assert.Equal("IsDeload", sessions[0][11]);
+        Assert.Equal(true, sessions[1][11]);
+        Assert.Equal(2, sessions[1][12]);
+        Assert.Equal(5, sessions[1][13]);
+        Assert.Equal("4–5", sessions[1][14]);
+
+        List<object?[]> sets = sheets.Single(s => s.Name == "Sets").Rows;
+        Assert.Equal("RIR", sets[0][16]);
+        Assert.Equal(2, sets[1][16]);
+
+        List<object?[]> ai = sheets.Single(s => s.Name == "AI_Context").Rows;
+        Assert.Contains(ai, r => Equals(r[0], "MesocycleNumber") && Equals(r[1], 2));
+        Assert.Contains(ai, r => Equals(r[0], "MesocycleWeek") && Equals(r[1], "3/5"));
+        Assert.Contains(ai, r => Equals(r[0], "MesocycleIsDeload") && Equals(r[1], false));
+        Assert.Contains(ai, r => Equals(r[0], "MesocycleTargetRir") && Equals(r[1], "2"));
+    }
 }

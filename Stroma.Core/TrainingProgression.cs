@@ -3,15 +3,22 @@ namespace Stroma.Core;
 public static class TrainingProgression
 {
     public const string CYCLE = "cycle";
+    public const string DOUBLE = "double";
     public const string MANUAL = "manual";
     public const string DURATION = "duration";
     public const string DISTANCE = "distance";
 
     public static ExercisePlan Resolve(PoolExercise exercise, ExerciseProgress progress)
     {
-        int reps = exercise.RepsByStage is { Count: > 0 } ? exercise.RepsByStage[progress.Stage] : 1;
-        decimal weight = (progress.CycleStart ?? exercise.StartWeight) + exercise.Step * progress.Stage;
-        return new ExercisePlan(Guid.NewGuid(), exercise.Name, exercise.Sets, reps, reps, weight, exercise.Step,
+        bool isDouble = exercise.Mode == DOUBLE;
+        int minReps = isDouble
+            ? (exercise.MinReps ?? 8)
+            : (exercise.RepsByStage is { Count: > 0 } ? exercise.RepsByStage[progress.Stage] : 1);
+        int maxReps = isDouble ? (exercise.MaxReps ?? 12) : minReps;
+        decimal weight = isDouble
+            ? (progress.WorkingWeight ?? exercise.StartWeight)
+            : (progress.CycleStart ?? exercise.StartWeight) + exercise.Step * progress.Stage;
+        return new ExercisePlan(Guid.NewGuid(), exercise.Name, exercise.Sets, minReps, maxReps, weight, exercise.Step,
             exercise.RestSeconds, ProgressionMode: exercise.Mode, LoadUnit: exercise.LoadUnit, CanonicalKey: exercise.Key,
             TargetDurationSeconds: progress.DurationSeconds ?? exercise.DurationSeconds, DurationStep: exercise.DurationStep,
             TargetDistance: progress.Distance ?? exercise.Distance, DistanceStep: exercise.DistanceStep,
@@ -43,7 +50,11 @@ public static class TrainingProgression
         }
         if (!plan.IncreaseAllowed || plan.ProgressionMode == MANUAL)
         {
-            string reason = plan.IncreaseAllowed ? "Нагрузка задаётся вручную." : "Повышение приостановлено на этапе адаптации.";
+            string reason = !plan.IncreaseAllowed
+                ? (workout.IsDeload
+                    ? "Разгрузочная неделя (делоуд) — рабочий вес сохранён."
+                    : "Повышение приостановлено на этапе адаптации.")
+                : "Нагрузка задаётся вручную.";
             return (current with { Reason = reason }, null);
         }
         List<SetInput> planned = working.Take(plan.Sets).ToList();
@@ -53,6 +64,46 @@ public static class TrainingProgression
         }
 
         ExerciseProgress next = progress with { Revision = progress.Revision + 1 };
+        if (plan.ProgressionMode == DOUBLE)
+        {
+            if (planned.All(s => s.Reps >= plan.MaxReps))
+            {
+                decimal nextWeight = plan.Weight + exercise.Step;
+                return (new Recommendation(nextWeight,
+                        "Все подходы закрыли верх диапазона — повышаем вес и возвращаемся к нижней границе повторений.",
+                        Reps: plan.MinReps),
+                    next with { WorkingWeight = nextWeight });
+            }
+
+            (WorkoutDocument Workout, ExercisePlan Plan)? prev1 =
+                FindPreviousAttempt(history, exercise.Key, workout, legacyKeys, ignoreDeload: true);
+            if (prev1 is { } p1 && TryGetCleanDoubleAttempt(p1.Workout, p1.Plan, plan, out int prev1Reps))
+            {
+                int currentReps = planned.Sum(s => s.Reps);
+                if (currentReps > prev1Reps)
+                {
+                    int delta = currentReps - prev1Reps;
+                    return (current with { Reason = $"+{delta} повт. к прошлому разу — держите вес, цель закрыть все подходы по {plan.MaxReps}." }, null);
+                }
+
+                (WorkoutDocument Workout, ExercisePlan Plan)? prev2 =
+                    FindPreviousAttempt(history, exercise.Key, p1.Workout, legacyKeys, ignoreDeload: true);
+                if (prev2 is { } p2 && TryGetCleanDoubleAttempt(p2.Workout, p2.Plan, plan, out int prev2Reps) &&
+                    prev1Reps <= prev2Reps)
+                {
+                    return (current with
+                    {
+                        Reason = "2 тренировки подряд без роста повторений — проверьте сон, питание и отдых между подходами.",
+                        IsStagnating = true
+                    }, null);
+                }
+
+                return (current with { Reason = $"Без прибавки к прошлому разу — держите вес, цель закрыть все подходы по {plan.MaxReps}." }, null);
+            }
+
+            return (current with { Reason = $"Держите вес, цель закрыть все подходы по {plan.MaxReps}." }, null);
+        }
+
         if (plan.ProgressionMode != CYCLE)
         {
             Recommendation metric = Progression.Recommend(plan, planned);
@@ -85,9 +136,10 @@ public static class TrainingProgression
     }
 
     public static (WorkoutDocument Workout, ExercisePlan Plan)? FindPreviousAttempt(
-        IReadOnlyList<WorkoutDocument> history, string key, WorkoutDocument before, LegacyExerciseKeys? legacyKeys = null)
+        IReadOnlyList<WorkoutDocument> history, string key, WorkoutDocument before,
+        LegacyExerciseKeys? legacyKeys = null, bool ignoreDeload = true)
     {
-        foreach (WorkoutDocument workout in history.Where(w => IsLater(before, w))
+        foreach (WorkoutDocument workout in history.Where(w => (!ignoreDeload || !w.IsDeload) && IsLater(before, w))
             .OrderByDescending(w => w.CompletedAt).ThenByDescending(w => w.Id))
         {
             ExercisePlan? plan = workout.Plan.Exercises.FirstOrDefault(e => IsAttempt(workout, e, key, legacyKeys));
@@ -119,6 +171,26 @@ public static class TrainingProgression
             previous.MinReps == current.MinReps && planned.Count >= previous.Sets &&
             working.All(s => !s.Pain && !s.TechniqueIssue) && planned.All(s => s.Weight == current.Weight) &&
             planned.Any(s => s.Reps < current.MinReps);
+    }
+
+    private static bool TryGetCleanDoubleAttempt(
+        WorkoutDocument workout, ExercisePlan plan, ExercisePlan currentPlan, out int reps)
+    {
+        reps = 0;
+        if (plan.ProgressionMode != DOUBLE || plan.Weight != currentPlan.Weight ||
+            plan.Sets != currentPlan.Sets || !plan.IncreaseAllowed)
+        {
+            return false;
+        }
+        List<SetInput> working = WorkingSets(workout, plan);
+        List<SetInput> planned = working.Take(plan.Sets).ToList();
+        if (planned.Count < plan.Sets || planned.Any(s => s.Weight != currentPlan.Weight) ||
+            working.Any(s => s.Pain || s.TechniqueIssue))
+        {
+            return false;
+        }
+        reps = planned.Sum(s => s.Reps);
+        return true;
     }
 
     private static (Recommendation Recommendation, ExerciseProgress Next) Next(

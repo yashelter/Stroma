@@ -93,7 +93,7 @@
     private void RebuildPrompt()
     {
         WorkoutDocument? latest = FocusWorkout ?? State.LastCompleted ?? State.History.FirstOrDefault(w => w.CompletedAt.HasValue);
-        _prompt = AiPromptBuilder.BuildPrompt(_kind, State.Profile, latest, _exerciseName, _customQuestion);
+        _prompt = AiPromptBuilder.BuildPrompt(_kind, State.Profile, latest, _exerciseName, _customQuestion, State.Training.Mesocycle);
     }
 
     private async Task ShareXlsxAsync()

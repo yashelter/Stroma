@@ -41,6 +41,10 @@
 
 <div class="panel">
     <h2>Рекомендации на следующий раз</h2>
+    @if (workout.IsDeload)
+    {
+        <p class="badge" style="margin-bottom:.45rem;">Разгрузочная неделя (делоуд): рабочие веса сохранены на уровне до разгрузки, повышение нагрузки отключено.</p>
+    }
     @if (_applyError)
     {
         <p role="alert">Не удалось применить рекомендацию. Проверьте текущую цель упражнения.</p>
@@ -55,7 +59,11 @@
 
         <div class="list-row" style="padding:.75rem 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;">
             <div>
-                <strong>@item.Name</strong>: <span class="badge @(rec.RequiresReview ? "warn" : "ok")">@RecText(shown, item)</span>
+                <strong>@item.Name</strong>: <span class="badge @(rec.RequiresReview || rec.IsStagnating ? "warn" : "ok")">@RecText(shown, item)</span>
+                @if (rec.IsStagnating)
+                {
+                    <span class="badge warn" style="margin-left:.3rem;">Плато</span>
+                }
                 <div class="muted" style="font-size:.85rem;">@shown.Reason</div>
             </div>
             <div>
@@ -80,6 +88,30 @@
         <div class="actions">
             <button @onclick="RepeatAdaptationAsync">Повторить эту неделю</button>
             <button class="primary" @onclick="AdvanceAdaptationAsync">Перейти к следующей неделе</button>
+        </div>
+    </div>
+}
+else if (State.Training.Mesocycle is { } meso)
+{
+    <div class="panel">
+        @if (meso.IsDeloadWeek)
+        {
+            <h2>Мезоцикл @meso.Number · разгрузочная неделя (RIR 4–5)</h2>
+            <p class="muted">После завершения разгрузки можно перейти к 1-й неделе следующего мезоцикла.</p>
+        }
+        else
+        {
+            <h2>Мезоцикл @meso.Number · неделя @meso.CurrentWeek из @meso.WorkingWeeks (цель RIR @MesocycleEngine.TargetRir(meso))</h2>
+            <p class="muted">При хорошем восстановлении перейдите к следующей неделе или запустите разгрузочную неделю раньше.</p>
+        }
+        <div class="actions">
+            <button class="primary" @onclick="() => State.AdvanceMesocycleWeekAsync()">
+                @(meso.IsDeloadWeek ? "Начать новый мезоцикл" : "Перейти к следующей неделе")
+            </button>
+            @if (!meso.IsDeloadWeek)
+            {
+                <button @onclick="() => State.StartEarlyDeloadAsync()">Начать делоуд раньше</button>
+            }
         </div>
     </div>
 }
@@ -155,6 +187,10 @@
             return $"{rec.Distance} м";
         }
         string unit = plan.ProgressRevision.HasValue ? plan.LoadUnit : State.Profile.Units;
+        if (plan.ProgressionMode == TrainingProgression.DOUBLE && rec.Weight == plan.Weight && plan.MinReps != plan.MaxReps)
+        {
+            return $"{TrainingTargetText.Weight(rec.Weight, unit)} × {plan.MinReps}–{plan.MaxReps}";
+        }
         return $"{TrainingTargetText.Weight(rec.Weight, unit)} × {rec.Reps ?? plan.MinReps}";
     }
 }

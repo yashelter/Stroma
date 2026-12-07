@@ -12,6 +12,19 @@
             <label>Повторения <input type="number" min="0" @bind="_editReps" /></label>
             <label>Длительность, с <input type="number" min="0" @bind="_editDuration" /></label>
             <label>Дистанция, м <input type="number" min="0" @bind="_editDistance" /></label>
+            @if (!_editingSet.Warmup)
+            {
+                <label>RIR
+                    <select @bind="_editRir">
+                        <option value="">—</option>
+                        <option value="0">0</option>
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                        <option value="3">3</option>
+                        <option value="4">4+</option>
+                    </select>
+                </label>
+            }
         </div>
         <div class="actions">
             <button class="primary small" @onclick="SaveEditAsync">Сохранить</button>
@@ -37,7 +50,17 @@ else
         <div class="panel">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;">
                 <div>
-                    <h2 style="margin:0;">@workout.Plan.Name</h2>
+                    <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;">
+                        <h2 style="margin:0;">@workout.Plan.Name</h2>
+                        @if (workout.IsDeload)
+                        {
+                            <span class="badge warn">Делоуд</span>
+                        }
+                        @if (workout.MesocycleNumber.HasValue && workout.MesocycleWeek.HasValue)
+                        {
+                            <span class="badge">М@(workout.MesocycleNumber) · Н@(workout.MesocycleWeek)</span>
+                        }
+                    </div>
                     <p class="muted" style="margin:.15rem 0;">
                         @workout.StartedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm") · @workout.Sets.Count(s => !s.Warmup) раб. подходов
                     </p>
@@ -55,6 +78,7 @@ else
                     <div>
                         <strong>@exName</strong>: @TrainingTargetText.Weight(set.Weight, unit) × @set.Reps
                         @if (set.Warmup) { <span class="badge">разм.</span> }
+                        @if (set.Rir.HasValue) { <span class="badge">RIR @(set.Rir.Value >= 4 ? "4+" : set.Rir.Value.ToString())</span> }
                         @if (set.DurationSeconds.HasValue) { <span> · @set.DurationSeconds с</span> }
                         @if (set.Distance.HasValue) { <span> · @set.Distance м</span> }
                     </div>
@@ -74,7 +98,7 @@ else
     private decimal _editWeight;
     private int _editReps;
     private string _editUnit = "";
-    private int? _editDuration;
+    private int? _editDuration, _editRir;
     private decimal? _editDistance;
 
     private void BeginEdit(WorkoutDocument workout, SetInput set)
@@ -87,6 +111,7 @@ else
         _editReps = set.Reps;
         _editDuration = set.DurationSeconds;
         _editDistance = set.Distance;
+        _editRir = set.Rir;
     }
 
     private void CancelEdit()
@@ -103,7 +128,8 @@ else
             Weight = _editWeight,
             Reps = _editReps,
             DurationSeconds = _editDuration,
-            Distance = _editDistance
+            Distance = _editDistance,
+            Rir = _editingSet.Warmup ? null : _editRir
         });
         CancelEdit();
     }

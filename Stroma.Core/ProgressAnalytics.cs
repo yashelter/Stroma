@@ -1,8 +1,11 @@
+using System.Text.RegularExpressions;
+
 namespace Stroma.Core;
 
 public static class ProgressAnalytics
 {
     private const decimal KILOGRAMS_PER_POUND = 0.45359237m;
+    private static readonly Regex MuscleGroupSplitter = new(@"\s*(?:,|\bи\b)\s*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static decimal WeightIn(WorkoutDocument workout, SetInput set, string unit)
     {
@@ -113,9 +116,10 @@ public static class ProgressAnalytics
         void Add(string? rawGroups, int sets, bool direct)
         {
             if (string.IsNullOrWhiteSpace(rawGroups)) { return; }
-            string[] parts = rawGroups.Split(new[] { ',', 'и' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            foreach (string part in parts)
+            foreach (string rawPart in MuscleGroupSplitter.Split(rawGroups))
             {
+                string part = rawPart.Trim();
+                if (part.Length == 0) { continue; }
                 string group = char.ToUpperInvariant(part[0]) + part[1..];
                 counts.TryGetValue(group, out (int Direct, int Indirect) current);
                 counts[group] = direct ? (current.Direct + sets, current.Indirect) : (current.Direct, current.Indirect + sets);
@@ -138,6 +142,48 @@ public static class ProgressAnalytics
         return counts.Select(kv => new MuscleVolumeStat(kv.Key, kv.Value.Direct, kv.Value.Indirect))
             .OrderByDescending(x => x.DirectSets + x.IndirectSets)
             .ToList();
+    }
+
+    public static IReadOnlyList<MuscleVolumeStat> CurrentWeekMuscleDistribution(
+        IReadOnlyCollection<WorkoutDocument> workouts,
+        DateTime? referenceDate = null,
+        IEnumerable<ExerciseInfo>? customExercises = null)
+    {
+        DateTime today = (referenceDate ?? DateTime.Today).Date;
+        DateTime weekStart = today.AddDays(-Math.Min(((int)today.DayOfWeek + 6) % 7, (today - DateTime.MinValue).Days));
+        DateTime weekEnd = weekStart.AddDays(6);
+        return MuscleDistribution(workouts, weekStart, weekEnd, customExercises);
+    }
+
+    public static IReadOnlyList<WeeklyMuscleVolumeStat> WeeklyAverageMuscleDistribution(
+        IReadOnlyCollection<WorkoutDocument> workouts,
+        DateTime from,
+        DateTime to,
+        IEnumerable<ExerciseInfo>? customExercises = null)
+    {
+        IReadOnlyList<MuscleVolumeStat> totals = MuscleDistribution(workouts, from, to, customExercises);
+        if (totals.Count == 0)
+        {
+            return Array.Empty<WeeklyMuscleVolumeStat>();
+        }
+
+        DateTime firstWorkoutDate = workouts
+            .Where(w => w.CompletedAt.HasValue)
+            .Select(w => w.StartedAt.ToLocalTime().Date)
+            .Where(d => d >= from.Date && d <= to.Date)
+            .DefaultIfEmpty(to.Date)
+            .Min();
+        DateTime effectiveFrom = from.Date > firstWorkoutDate ? from.Date : firstWorkoutDate;
+
+        int days = Math.Max(1, (to.Date - effectiveFrom).Days + 1);
+        decimal weeks = days <= 7 ? 1m : days / 7m;
+
+        return totals.Select(m => new WeeklyMuscleVolumeStat(
+            m.MuscleGroup,
+            m.DirectSets,
+            m.IndirectSets,
+            Math.Round(m.DirectSets / weeks, 1),
+            Math.Round(m.IndirectSets / weeks, 1))).ToList();
     }
 
     public static CalorieRecommendation RecommendCalories(

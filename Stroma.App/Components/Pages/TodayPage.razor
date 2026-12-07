@@ -3,6 +3,42 @@
 <p class="eyebrow">@DateTime.Now.ToString("dd MMMM yyyy")</p>
 <h1>Сегодня</h1>
 
+@if (State.Profile.AdaptationWeek is not (>= 1 and <= 4))
+{
+    @if (State.Training.Mesocycle is { } meso)
+    {
+        <div class="panel" style="padding:.75rem 1rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;">
+                @if (meso.IsDeloadWeek)
+                {
+                    <div>
+                        <strong>Мезоцикл @meso.Number</strong>
+                        <span class="badge warn" style="margin-left:.4rem;">Делоуд · RIR 4–5</span>
+                    </div>
+                }
+                else
+                {
+                    <span>Мезоцикл @meso.Number · Неделя @meso.CurrentWeek из @meso.WorkingWeeks · цель RIR @MesocycleEngine.TargetRir(meso)</span>
+                }
+                <div class="actions" style="margin:0;">
+                    <button class="small primary" @onclick="() => State.AdvanceMesocycleWeekAsync()">Следующая неделя</button>
+                    @if (!meso.IsDeloadWeek)
+                    {
+                        <button class="small" @onclick="() => State.StartEarlyDeloadAsync()">Начать делоуд раньше</button>
+                    }
+                    <button class="small quiet" @onclick="() => State.DisableMesocycleAsync()">Выкл.</button>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="actions" style="margin:.4rem 0;">
+            <button class="small" @onclick="() => State.StartMesocycleAsync(5)">Включить мезоцикл (5+1)</button>
+        </div>
+    }
+}
+
 @if (State.ActiveWorkout != null)
 {
     <div class="panel">
