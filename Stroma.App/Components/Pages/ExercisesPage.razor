@@ -1,0 +1,215 @@
+@inject SportAppState State
+
+<h1>Упражнения</h1>
+<div class="actions">
+    <button class="primary" @onclick="() => Edit(null)">Новое упражнение</button>
+    <button @onclick="() => _showImport = true">Импорт пула</button>
+</div>
+
+@if (_editing)
+{
+    <div class="panel">
+        <h2>@(_original == null ? "Новое упражнение" : _original.Name)</h2>
+        @if (_original == null)
+        {
+            <label>Взять название из справочника
+                <select @onchange="SelectCatalog">
+                    <option value="">Выберите упражнение</option>
+                    @foreach (ExerciseInfo info in ExerciseCatalog.All(State.CustomExercises))
+                    {
+                        <option value="@info.Name">@info.Name · @info.Muscles</option>
+                    }
+                </select>
+            </label>
+        }
+        <div class="form-grid">
+            <label>Название <input @bind="_name" /></label>
+            <label>Ключ <input @bind="_key" disabled="@(_original != null)" /></label>
+            <label>Рабочих подходов <input type="number" min="1" @bind="_sets" /></label>
+            <label>Отдых, с <input type="number" min="0" @bind="_rest" /></label>
+            <label>Прогрессия
+                <select @bind="_mode" @bind:after="ChangeMode">
+                    <option value="cycle">Цикл веса и повторов</option>
+                    <option value="duration">По времени</option>
+                    <option value="distance">По дистанции</option>
+                    <option value="manual">Ручная</option>
+                </select>
+            </label>
+            <label>Единица нагрузки
+                <select @bind="_unit">
+                    <option value="kg">Килограммы</option>
+                    <option value="lb">Фунты</option>
+                    <option value="bodyweight">Вес тела</option>
+                    <option value="time">Время</option>
+                </select>
+            </label>
+            @if (_mode == TrainingProgression.CYCLE || _mode == TrainingProgression.MANUAL)
+            {
+                <label>Стартовый вес <input type="number" min="0" step="any" @bind="_startWeight" /></label>
+                <label>Шаг веса <input type="number" min="0" step="any" @bind="_step" /></label>
+                <label>@(_mode == TrainingProgression.CYCLE ? "Повторы по ступеням" : "Повторения")
+                    <input @bind="_reps" placeholder="12, 10, 8, 6" />
+                </label>
+            }
+            @if (_mode == TrainingProgression.DURATION)
+            {
+                <label>Длительность, с <input type="number" min="1" @bind="_duration" /></label>
+                <label>Шаг длительности, с <input type="number" min="1" @bind="_durationStep" /></label>
+            }
+            @if (_mode == TrainingProgression.DISTANCE)
+            {
+                <label>Дистанция, м <input type="number" min="0" step="any" @bind="_distance" /></label>
+                <label>Шаг дистанции, м <input type="number" min="0" step="any" @bind="_distanceStep" /></label>
+            }
+            <label><input type="checkbox" @bind="_perDumbbell" /> Вес одной гантели</label>
+        </div>
+        <label>Заметка <textarea rows="2" @bind="_notes"></textarea></label>
+        @if (_needsReset)
+        {
+            <label><input type="checkbox" @bind="_reset" /> Подтверждаю сброс прогресса и новый старт</label>
+        }
+        <div class="actions">
+            <button class="primary" @onclick="SaveAsync">Сохранить</button>
+            <button @onclick="() => _editing = false">Отмена</button>
+        </div>
+        @foreach (string error in _errors)
+        {
+            <p role="alert">@error</p>
+        }
+    </div>
+}
+
+@if (State.Training.Exercises.Count > 0)
+{
+    <label>Поиск в пуле <input @bind="_search" @bind:event="oninput" /></label>
+}
+@foreach (PoolExercise exercise in State.Training.Exercises.Where(e => e.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).OrderBy(e => e.Name))
+{
+    ExercisePlan plan = TrainingProgression.Resolve(exercise, State.Training.ProgressFor(exercise.Key));
+    <div class="panel" @key="exercise.Key">
+        <h2>@TrainingTargetText.ExerciseName(exercise, State.Training)</h2>
+        @if (SportAppState.NeedsStartingWeight(exercise))
+        {
+            <p class="muted">Укажите стартовый вес</p>
+        }
+        else
+        {
+            <p>@TrainingTargetText.Plan(plan)</p>
+            @if (plan.ExerciseCycle.HasValue)
+            {
+                <p class="muted">Цикл @plan.ExerciseCycle · ступень @plan.ExerciseStage из @exercise.RepsByStage!.Count</p>
+            }
+        }
+        <button class="small" @onclick="() => Edit(exercise)">Настроить</button>
+    </div>
+}
+
+@if (_showImport)
+{
+    <AiProgramModal Exercises="true" OnClose="() => _showImport = false" />
+}
+
+@code {
+    private const int DEFAULT_SETS = 3;
+    private const int DEFAULT_REST = 120;
+    private const int DEFAULT_DURATION_STEP = 5;
+    private const decimal DEFAULT_WEIGHT_STEP = 2.5m;
+    private const decimal DEFAULT_DISTANCE_STEP = 25m;
+    private const string DEFAULT_REPS = "12, 10, 8, 6";
+
+    private PoolExercise? _original;
+    private bool _editing, _showImport, _perDumbbell, _needsReset, _reset;
+    private string _name = "", _key = "", _unit = "", _mode = "", _reps = "", _search = "";
+    private string? _notes;
+    private int _sets, _rest, _durationStep;
+    private int? _duration;
+    private decimal _startWeight, _step, _distanceStep;
+    private decimal? _distance;
+    private IReadOnlyList<string> _errors = Array.Empty<string>();
+
+    private void Edit(PoolExercise? exercise)
+    {
+        _original = exercise;
+        _editing = true;
+        _key = exercise?.Key ?? "";
+        _name = exercise?.Name ?? "";
+        _sets = exercise?.Sets ?? DEFAULT_SETS;
+        _startWeight = exercise?.StartWeight ?? 0;
+        _step = exercise?.Step ?? DEFAULT_WEIGHT_STEP;
+        _reps = exercise == null ? DEFAULT_REPS : string.Join(", ", exercise.RepsByStage ?? []);
+        _rest = exercise?.RestSeconds ?? DEFAULT_REST;
+        _unit = exercise?.LoadUnit ?? State.Profile.Units;
+        _mode = exercise?.Mode ?? TrainingProgression.CYCLE;
+        _duration = exercise?.DurationSeconds;
+        _durationStep = exercise?.DurationStep ?? DEFAULT_DURATION_STEP;
+        _distance = exercise?.Distance;
+        _distanceStep = exercise?.DistanceStep ?? DEFAULT_DISTANCE_STEP;
+        _perDumbbell = exercise?.PerDumbbell ?? false;
+        _notes = exercise?.Notes;
+        _needsReset = _reset = false;
+        _errors = Array.Empty<string>();
+    }
+
+    private void SelectCatalog(ChangeEventArgs args)
+    {
+        if (args.Value?.ToString() is { Length: > 0 } name)
+        {
+            _name = name;
+            _key = name.Trim().ToLowerInvariant();
+        }
+    }
+
+    private void ChangeMode()
+    {
+        if (_mode == TrainingProgression.MANUAL && _reps.Contains(','))
+        {
+            _reps = _reps.Split(',', 2)[0];
+        }
+        else if (_mode == TrainingProgression.CYCLE && string.IsNullOrWhiteSpace(_reps))
+        {
+            _reps = DEFAULT_REPS;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        List<int>? reps = null;
+        if (_mode is TrainingProgression.CYCLE or TrainingProgression.MANUAL)
+        {
+            reps = new();
+            foreach (string value in _reps.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!int.TryParse(value, out int target) || target <= 0)
+                {
+                    _errors = new[] { "Укажите целое число повторов для каждой ступени через запятую." };
+                    return;
+                }
+                reps.Add(target);
+            }
+            if (_mode == TrainingProgression.MANUAL && reps.Count > 1)
+            {
+                _errors = new[] { "Для ручной нагрузки укажите одно число повторов." };
+                return;
+            }
+        }
+
+        string key = (string.IsNullOrWhiteSpace(_key) ? _name : _key).Trim().ToLowerInvariant();
+        if (_original == null && State.Training.Exercises.Any(item => item.Key == key))
+        {
+            _errors = new[] { "Упражнение с таким ключом уже есть в пуле." };
+            return;
+        }
+        PoolExercise exercise = new(key, _name, _sets, _startWeight, _step, reps,
+            _rest, _unit, _mode, _duration, _durationStep, _distance, _distanceStep, _perDumbbell, _notes);
+        _needsReset = _original != null && !TrainingImport.SameSettings(_original, exercise);
+        (TrainingLibrary? next, _errors) = TrainingImport.MergeExercises(new[] { exercise }, State.Training, _needsReset && _reset);
+        if (next != null && await State.SaveTrainingAsync(next))
+        {
+            _editing = false;
+        }
+        else if (next != null)
+        {
+            _errors = new[] { State.StatusMessage };
+        }
+    }
+}

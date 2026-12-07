@@ -551,9 +551,10 @@ pre { overflow: auto; max-height: 20rem; white-space: pre-wrap; overflow-wrap: a
     z-index: 10;
     padding: 4px 4px calc(6px + env(safe-area-inset-bottom));
     gap: 2px;
+    overflow-x: auto;
   }
   nav.top-nav button {
-    flex: 1;
+    flex: 1 0 auto;
     min-width: 0;
     padding: .45rem 2px;
     font-size: .7rem;

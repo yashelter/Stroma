@@ -1,187 +1,126 @@
 @inject SportAppState State
 
-<p class="eyebrow">@DateTime.Now.ToString("dd MMMM yyyy") · ЦИКЛ @State.CurrentCycleNumber</p>
+<p class="eyebrow">@DateTime.Now.ToString("dd MMMM yyyy")</p>
 <h1>Сегодня</h1>
 
 @if (State.ActiveWorkout != null)
 {
-    <div class="hero">
-        <p class="eyebrow" style="color:#c3d7f6;">ТРЕНИРОВКА В ПРОЦЕССЕ</p>
+    <div class="panel">
         <h2>@State.ActiveWorkout.Plan.Name</h2>
-        <p>Подтверждено подходов: @State.ActiveWorkout.Sets.Count · Цикл @State.ActiveWorkout.CycleNumber</p>
-        <button class="primary" @onclick='() => { State.Section = "Тренировка"; State.Notify(); }'>Продолжить тренировку →</button>
+        <p>Записано подходов: @State.ActiveWorkout.Sets.Count</p>
+        <button class="primary" @onclick='() => { State.Section = "Тренировка"; State.Notify(); }'>Продолжить</button>
     </div>
 }
-else if (State.Program != null && State.Program.Workouts.Count > 0)
+else if (State.Training.Exercises.Count == 0)
 {
-    WorkoutPlan rawDay = State.Program.Workouts[State.CurrentDay];
-    WorkoutPlan previewDay = Adaptation.Apply(CycleEngine.ResolveForCycle(rawDay, State.CurrentCycleNumber), State.Profile.AdaptationWeek);
-    WorkoutPlan? nextDay = State.Program.Workouts.Count > 1
-        ? State.Program.Workouts[(State.CurrentDay + 1) % Math.Clamp(State.Program.CycleLength, 1, State.Program.Workouts.Count)]
-        : null;
-
-    <div class="hero">
-        <p class="eyebrow" style="color:#c3d7f6;">
-            ТРЕНИРОВКА @(State.CurrentDay + 1) ИЗ @State.Program.CycleLength
-            @if (State.Profile.AdaptationWeek.HasValue)
-            {
-                <span> · АДАПТАЦИЯ (НЕДЕЛЯ @State.Profile.AdaptationWeek)</span>
-            }
-        </p>
-        <h2>@previewDay.Name</h2>
-        <p>@previewDay.Exercises.Count упражнений · ~@previewDay.EstimatedMinutes мин · @(State.Profile.NextWorkoutDate?.ToString("dd.MM.yyyy") ?? "сегодня")</p>
-        <div class="actions">
-            <button class="primary" @onclick="() => State.StartWorkoutDayAsync(State.CurrentDay, isCycleDay: true)">Начать тренировку →</button>
-            <button style="background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.3);" @onclick="() => _showOtherDays = !_showOtherDays">Выбрать другую</button>
-        </div>
-    </div>
-
-    @if (_showOtherDays)
-    {
-        <div class="panel">
-            <h3>Выберите день программы</h3>
-            <div class="actions">
-                @for (int i = 0; i < State.Program.Workouts.Count; i++)
-                {
-                    int idx = i;
-                    bool isCycle = idx < State.Program.CycleLength;
-                    <button class="@(idx == State.CurrentDay ? "selected" : "")"
-                            @onclick="() => State.StartWorkoutDayAsync(idx, isCycleDay: isCycle)">
-                        @State.Program.Workouts[idx].Name
-                    </button>
-                }
-            </div>
-        </div>
-    }
-
-    <div class="actions">
-        <button @onclick='() => { State.Section = "Плавание"; State.Notify(); }'>Только кардио / плавание</button>
-        <button @onclick="StartHomeAsync">Домашняя зарядка</button>
-        <button @onclick="() => _showAdHoc = !_showAdHoc">Внеплановая тренировка</button>
-        <button @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
-    </div>
-
-    @if (_showAdHoc)
-    {
-        <div class="panel">
-            <h3>Внеплановая тренировка</h3>
-            <label>Название <input @bind="_adHocName" placeholder="Например: Лёгкая на руки и плечи" /></label>
-            <div class="actions">
-                <button class="primary" @onclick="StartAdHocAsync">Создать и начать</button>
-                <button class="quiet" @onclick="() => _showAdHoc = false">Отмена</button>
-            </div>
-        </div>
-    }
-
     <div class="panel">
-        <div class="inline-row" style="justify-content:space-between;">
-            <label class="inline-row" style="flex:1 1 180px;">
-                <span>Дата:</span>
-                <input type="date" style="flex:1;min-width:130px;" @bind="_scheduleDate" />
-            </label>
-            <div class="actions" style="margin:0;">
-                <button class="small" @onclick="SaveScheduleAsync">Перенести</button>
-                <button class="small" @onclick="() => _showSkip = !_showSkip">Пропустить</button>
-            </div>
+        <h2>Пул упражнений пуст</h2>
+        <div class="actions">
+            <button class="primary" @onclick='() => { State.Section = "Упражнения"; State.Notify(); }'>Открыть упражнения</button>
+            <button @onclick="() => State.CreateStarterProgramAsync()">Загрузить шаблоны SPORT</button>
         </div>
-        @if (_showSkip)
-        {
-            <p class="muted" style="margin-top:.75rem;">Пропуск не считается ошибкой. Как продолжить цикл?</p>
-            <div class="actions">
-                <button @onclick="() => SkipAsync(false)">Перенести пропущенное (оставить день)</button>
-                <button @onclick="() => SkipAsync(true)">Перейти к следующему дню</button>
-            </div>
-        }
     </div>
-
-    @if (HasVisibleMetrics)
-    {
-        <div class="metrics-grid">
-            @if (ShowMetric("weight"))
-            {
-                <div class="metric-box">
-                    <small>Вес (средн. 7 дн.)</small>
-                    <strong>@LatestRollingWeightText</strong>
-                </div>
-            }
-            @if (ShowMetric("workouts"))
-            {
-                <div class="metric-box">
-                    <small>Тренировок за 7 дн.</small>
-                    <strong>@WorkoutsLast7Days</strong>
-                </div>
-            }
-            @if (ShowMetric("calories") && State.Profile.TargetCalories.HasValue)
-            {
-                <div class="metric-box">
-                    <small>Цель ккал</small>
-                    <strong>@State.Profile.TargetCalories</strong>
-                </div>
-            }
-            @if (ShowMetric("protein") && State.Profile.TargetProtein.HasValue)
-            {
-                <div class="metric-box">
-                    <small>Цель белка</small>
-                    <strong>@State.Profile.TargetProtein г</strong>
-                </div>
-            }
-            @if (ShowMetric("swimming"))
-            {
-                <div class="metric-box">
-                    <small>Плавание (всего)</small>
-                    <strong>@TotalSwimmingMinutes мин</strong>
-                </div>
-            }
-        </div>
-    }
-
-    <div class="list">
-        @foreach (ExercisePlan item in previewDay.Exercises)
-        {
-            <div>
-                <div>
-                    <strong>@item.Name</strong>
-                    @if (item.PerDumbbell)
-                    {
-                        <span class="badge" style="margin-left:.4rem;">за 1 гантель</span>
-                    }
-                    @if (!string.IsNullOrWhiteSpace(item.SupersetGroup))
-                    {
-                        <span class="badge" style="margin-left:.4rem;">суперсет @item.SupersetGroup</span>
-                    }
-                </div>
-                <span>@item.Sets × @item.MinReps–@item.MaxReps · @(item.ProgressionMode == "duration" ? $"{item.TargetDurationSeconds ?? 30} с" : $"{item.Weight} {State.Profile.Units}")</span>
-            </div>
-        }
-    </div>
-
-    @if (nextDay != null)
-    {
-        <p class="muted" style="margin-top:.8rem;">Следующее занятие в цикле: <strong>@nextDay.Name</strong></p>
-    }
 }
 else
 {
     <div class="panel">
-        <h2>Нет активной программы</h2>
-        <p class="muted">Создайте программу с нуля, импортируйте через ИИ или начните со стартового шаблона SPORT.</p>
-        <div class="actions">
-            <button class="primary" @onclick="() => State.CreateStarterProgramAsync()">Выбрать шаблон SPORT</button>
-            <button @onclick='() => { State.Section = "Программа"; State.Notify(); }'>Открыть конструктор</button>
-        </div>
+        <h2>Состав тренировки</h2>
+        @if (State.Training.Workouts.Count > 0)
+        {
+            <label>Шаблон
+                <select @onchange="SelectTemplate">
+                    <option value="">Своя тренировка</option>
+                    @foreach (WorkoutTemplate workout in State.Training.Workouts)
+                    {
+                        <option value="@workout.Id">@workout.Name</option>
+                    }
+                </select>
+            </label>
+        }
+        <label>Название <input @bind="_name" /></label>
+        <PoolPicker @bind-Keys="_keys" ShowTargets="true" />
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <p role="alert">@_error</p>
+        }
+        <button class="primary" disabled="@(_keys.Count == 0 || _starting)" @onclick="StartAsync">Начать тренировку</button>
     </div>
 }
+
+@if (HasVisibleMetrics)
+{
+    <div class="metrics-grid">
+        @if (ShowMetric("weight"))
+        {
+            <div class="metric-box">
+                <small>Вес (средн. 7 дн.)</small>
+                <strong>@LatestRollingWeightText</strong>
+            </div>
+        }
+        @if (ShowMetric("workouts"))
+        {
+            <div class="metric-box">
+                <small>Тренировок за 7 дн.</small>
+                <strong>@WorkoutsLast7Days</strong>
+            </div>
+        }
+        @if (ShowMetric("calories") && State.Profile.TargetCalories.HasValue)
+        {
+            <div class="metric-box">
+                <small>Цель ккал</small>
+                <strong>@State.Profile.TargetCalories</strong>
+            </div>
+        }
+        @if (ShowMetric("protein") && State.Profile.TargetProtein.HasValue)
+        {
+            <div class="metric-box">
+                <small>Цель белка</small>
+                <strong>@State.Profile.TargetProtein г</strong>
+            </div>
+        }
+        @if (ShowMetric("swimming"))
+        {
+            <div class="metric-box">
+                <small>Плавание (всего)</small>
+                <strong>@TotalSwimmingMinutes мин</strong>
+            </div>
+        }
+    </div>
+}
+
+
+<div class="actions">
+    <button @onclick='() => { State.Section = "Плавание"; State.Notify(); }'>Записать плавание</button>
+    <button @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
+</div>
+
+<details class="panel">
+    <summary>Дата следующей тренировки @State.Profile.NextWorkoutDate?.ToString("dd.MM.yyyy")</summary>
+    <div class="actions">
+        <input type="date" aria-label="Дата следующей тренировки" @bind="_scheduleDate" />
+        <button class="small" @onclick="SaveScheduleAsync">Сохранить дату</button>
+    </div>
+</details>
 
 <ChatGptAnalysisModal Visible="_showAnalysis" OnClose="() => _showAnalysis = false" />
 
 @code {
-    private bool _showOtherDays, _showSkip, _showAdHoc, _showAnalysis;
+    private List<string> _keys = new();
+    private WorkoutTemplate? _template;
+    private string _name = "Своя тренировка";
+    private string? _error;
     private DateTime? _scheduleDate;
-    private string _adHocName = "Внеплановая тренировка";
+    private bool _showAnalysis;
+    private bool _starting;
 
     protected override void OnInitialized()
     {
-        _scheduleDate = State.Profile.NextWorkoutDate ?? DateTime.Today;
+        _scheduleDate = State.Profile.NextWorkoutDate;
+    }
+
+    private async Task SaveScheduleAsync()
+    {
+        await State.SaveProfileAsync(State.Profile with { NextWorkoutDate = _scheduleDate });
     }
 
     private bool ShowMetric(string key) =>
@@ -202,32 +141,24 @@ else
     private int WorkoutsLast7Days => State.History.Count(w => w.CompletedAt.HasValue && w.StartedAt.ToLocalTime().Date >= DateTime.Today.AddDays(-6));
     private int TotalSwimmingMinutes => State.Cardio.Where(c => c.Type == "Плавание").Sum(c => c.Minutes);
 
-    private async Task SaveScheduleAsync()
+    private void SelectTemplate(ChangeEventArgs args)
     {
-        await State.SaveProfileAsync(State.Profile with { NextWorkoutDate = _scheduleDate });
+        _template = Guid.TryParse(args.Value?.ToString(), out Guid id) ? State.Training.Workouts.Find(w => w.Id == id) : null;
+        _keys = _template?.ExerciseKeys.ToList() ?? new();
+        _name = _template?.Name ?? "Своя тренировка";
+        _error = null;
     }
 
-    private async Task SkipAsync(bool advance)
+    private async Task StartAsync()
     {
-        await State.SkipScheduledWorkoutAsync(advance);
-        _showSkip = false;
-    }
-
-    private async Task StartHomeAsync()
-    {
-        if (State.Program == null) { return; }
-        int idx = State.Program.Workouts.FindIndex(w => w.Name.Contains("Домашн", StringComparison.OrdinalIgnoreCase));
-        if (idx >= 0) { await State.StartWorkoutDayAsync(idx, isCycleDay: false); }
-    }
-
-    private async Task StartAdHocAsync()
-    {
-        List<ExercisePlan> list = new()
+        _starting = true;
+        try
         {
-            new(Guid.NewGuid(), "Жим гантелей сидя", 3, 8, 12, 12, 2m, 2, 90, PerDumbbell: true),
-            new(Guid.NewGuid(), "Подъём на бицепс", 3, 10, 15, 10, 1m, 2, 90, PerDumbbell: true)
-        };
-        await State.StartAdHocWorkoutAsync(_adHocName, list);
-        _showAdHoc = false;
+            _error = await State.StartWorkoutAsync(_name, _keys, _template);
+        }
+        finally
+        {
+            _starting = false;
+        }
     }
 }

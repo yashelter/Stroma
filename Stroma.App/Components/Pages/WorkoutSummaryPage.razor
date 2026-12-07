@@ -4,16 +4,16 @@
     WorkoutDocument workout = State.LastCompleted!;
     int durationMin = Math.Max(0, (int)((workout.CompletedAt ?? DateTimeOffset.UtcNow) - workout.StartedAt).TotalMinutes);
     int workingSets = workout.Sets.Count(s => !s.Warmup);
-    decimal volume = workout.Sets.Where(s => !s.Warmup).Sum(s => s.Weight * s.Reps);
+    decimal volume = ProgressAnalytics.WorkingVolume(workout, State.Profile.Units);
 
     WorkoutDocument? prevSame = State.History
-        .Where(w => w.CompletedAt != null && w.Id != workout.Id && w.Plan.Name == workout.Plan.Name && w.StartedAt < workout.StartedAt)
+        .Where(w => w.CompletedAt != null && w.Id != workout.Id && w.Plan.Id == workout.Plan.Id && w.StartedAt < workout.StartedAt)
         .OrderByDescending(w => w.StartedAt)
         .FirstOrDefault();
-    decimal? prevVolume = prevSame?.Sets.Where(s => !s.Warmup).Sum(s => s.Weight * s.Reps);
+    decimal? prevVolume = prevSame != null ? ProgressAnalytics.WorkingVolume(prevSame, State.Profile.Units) : null;
 }
 
-<p class="eyebrow">ТРЕНИРОВКА СОХРАНЕНА · ЦИКЛ @workout.CycleNumber</p>
+<p class="eyebrow">ТРЕНИРОВКА СОХРАНЕНА</p>
 <h1>Итоги</h1>
 
 <div class="metrics-grid">
@@ -41,32 +41,31 @@
 
 <div class="panel">
     <h2>Рекомендации на следующий раз</h2>
-    <p class="muted">При нажатии «Принять» вес автоматически обновится во всех днях цикла с общим весом.</p>
+    @if (_applyError)
+    {
+        <p role="alert">Не удалось применить рекомендацию. Проверьте текущую цель упражнения.</p>
+    }
+    <p class="muted">Принятая цель появится при следующем выборе этого упражнения.</p>
 
     @foreach (ExercisePlan item in workout.Plan.Exercises)
     {
-        IReadOnlyCollection<SetInput>? prevSets = State.History
-            .Where(w => w.CompletedAt != null && w.Id != workout.Id && w.StartedAt < workout.StartedAt && w.Sets.Any(s => s.ExerciseId == item.Id))
-            .OrderByDescending(w => w.StartedAt)
-            .Select(w => (IReadOnlyCollection<SetInput>)w.Sets)
-            .FirstOrDefault();
-
-        Recommendation rec = Progression.Recommend(item, workout.Sets, prevSets);
-        bool applied = _appliedIds.Contains(item.Id);
+        (Recommendation rec, ExerciseProgress? next) = State.Recommend(workout, item);
+        bool applied = _applied.TryGetValue(item.Id, out Recommendation? accepted);
+        Recommendation shown = accepted ?? rec;
 
         <div class="list-row" style="padding:.75rem 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;">
             <div>
-                <strong>@item.Name</strong>: <span class="badge @(rec.RequiresReview ? "warn" : "ok")">@RecText(rec)</span>
-                <div class="muted" style="font-size:.85rem;">@rec.Reason</div>
+                <strong>@item.Name</strong>: <span class="badge @(rec.RequiresReview ? "warn" : "ok")">@RecText(shown, item)</span>
+                <div class="muted" style="font-size:.85rem;">@shown.Reason</div>
             </div>
             <div>
                 @if (applied)
                 {
                     <span class="badge ok">Принято</span>
                 }
-                else if (!rec.RequiresReview)
+                else if (next != null && State.ActiveWorkout == null)
                 {
-                    <button class="small primary" @onclick="() => ApplyAsync(item.Id, rec)">Принять</button>
+                    <button class="small primary" @onclick="() => ApplyAsync(workout.Id, item.Id, rec, next)">Принять</button>
                 }
             </div>
         </div>
@@ -101,7 +100,8 @@
 <ChatGptAnalysisModal Visible="_showAnalysis" FocusWorkout="workout" OnClose="() => _showAnalysis = false" />
 
 @code {
-    private readonly HashSet<Guid> _appliedIds = new();
+    private readonly Dictionary<Guid, Recommendation> _applied = new();
+    private bool _applyError;
     private string _notes = "";
     private bool _showAnalysis;
 
@@ -110,10 +110,17 @@
         _notes = State.LastCompleted?.Notes ?? "";
     }
 
-    private async Task ApplyAsync(Guid exId, Recommendation rec)
+    private async Task ApplyAsync(Guid workoutId, Guid exerciseId, Recommendation recommendation, ExerciseProgress next)
     {
-        await State.ApplyRecommendationAsync(exId, rec);
-        _appliedIds.Add(exId);
+        if (await State.ApplyRecommendationAsync(workoutId, exerciseId, next))
+        {
+            _applied[exerciseId] = recommendation;
+            _applyError = false;
+        }
+        else
+        {
+            _applyError = true;
+        }
     }
 
     private async Task SaveNotesAsync()
@@ -137,10 +144,17 @@
         });
     }
 
-    private string RecText(Recommendation r) =>
-        r.DurationSeconds.HasValue ? $"{r.DurationSeconds} с" :
-        r.Distance.HasValue ? $"{r.Distance} м" :
-        r.Reps.HasValue ? $"{r.Reps} повт." :
-        r.Sets.HasValue ? $"{r.Sets} подх." :
-        $"{r.Weight} {State.Profile.Units}";
+    private string RecText(Recommendation rec, ExercisePlan plan)
+    {
+        if (rec.DurationSeconds.HasValue)
+        {
+            return $"{rec.DurationSeconds} с";
+        }
+        if (rec.Distance.HasValue)
+        {
+            return $"{rec.Distance} м";
+        }
+        string unit = plan.ProgressRevision.HasValue ? plan.LoadUnit : State.Profile.Units;
+        return $"{TrainingTargetText.Weight(rec.Weight, unit)} × {rec.Reps ?? plan.MinReps}";
+    }
 }

@@ -5,9 +5,17 @@ public static class Adaptation
     public static WorkoutPlan Apply(WorkoutPlan plan, int? week)
     {
         if (week is < 1 or > 4 || week == null) { return plan; }
+        return plan with { Exercises = plan.Exercises.Select(exercise => Apply(exercise, week)).ToList() };
+    }
+
+    public static ExercisePlan Apply(ExercisePlan exercise, int? week)
+    {
+        if (week is < 1 or > 4 || week == null)
+        {
+            return exercise;
+        }
         int? maxSets = week == 1 ? 1 : week is 2 or 3 ? 2 : null;
-        int targetRir = week == 1 ? 4 : week == 2 ? 3 : 2;
-        return plan with { Exercises = plan.Exercises.Select(exercise => exercise with { Sets = maxSets.HasValue ? Math.Min(exercise.Sets, maxSets.Value) : exercise.Sets, TargetRir = targetRir, IncreaseAllowed = false }).ToList() };
+        return exercise with { Sets = maxSets.HasValue ? Math.Min(exercise.Sets, maxSets.Value) : exercise.Sets, IncreaseAllowed = false };
     }
     public static bool CanAdvance(int week, DateTimeOffset? startedAt, DateTimeOffset now, int completedStrengthSessions, bool recovered)
     {

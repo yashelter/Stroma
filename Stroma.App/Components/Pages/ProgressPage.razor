@@ -36,7 +36,7 @@
     </div>
     <div class="metric-box">
         <small>Тоннаж</small>
-        <strong>@PeriodWorkouts.SelectMany(w => w.Sets).Where(s => !s.Warmup).Sum(s => s.Weight * s.Reps).ToString("0") @State.Profile.Units</strong>
+        <strong>@PeriodWorkouts.Sum(w => ProgressAnalytics.WorkingVolume(w, State.Profile.Units)).ToString("0") @State.Profile.Units</strong>
     </div>
     <div class="metric-box">
         <small>Кардио / плавание</small>
@@ -61,7 +61,7 @@
 
 <div class="panel">
     <h2>Недельный рабочий объём</h2>
-    <WeeklyVolumeChart Values="ProgressAnalytics.WeeklyWorkingVolume(State.History, PeriodStart, PeriodEnd)" />
+    <WeeklyVolumeChart Values="ProgressAnalytics.WeeklyWorkingVolume(State.History, PeriodStart, PeriodEnd, State.Profile.Units)" />
 </div>
 
 @{
@@ -98,19 +98,19 @@
 <div class="panel">
     <h2>Прогресс упражнения</h2>
     <label>Упражнение
-        <select @bind="_exerciseName">
+        <select @bind="_exerciseKey">
             <option value="">Выберите упражнение</option>
-            @foreach (string name in ExerciseNames)
+            @foreach ((string key, string name) in ExerciseOptions())
             {
-                <option value="@name">@name</option>
+                <option value="@key">@name</option>
             }
         </select>
     </label>
-    @if (!string.IsNullOrWhiteSpace(_exerciseName))
+    @if (!string.IsNullOrWhiteSpace(_exerciseKey))
     {
         <SeriesChart Title="Рабочий вес" Values='ExerciseSeries("weight")' />
         <SeriesChart Title="Объём" Values='ExerciseSeries("volume")' />
-        <SeriesChart Title="Оценка 1ПМ (расчётная)" Values="ProgressAnalytics.EstimatedOneRepMax(State.History, _exerciseName, PeriodStart, PeriodEnd)" />
+        <SeriesChart Title="Оценка 1ПМ (расчётная)" Values="ProgressAnalytics.EstimatedOneRepMax(State.History, _exerciseKey, PeriodStart, PeriodEnd, byKey: true, unit: State.Profile.Units, legacyKeys: State.Training.LegacyKeys)" />
     }
 </div>
 
@@ -176,7 +176,7 @@
 <ChatGptAnalysisModal Visible="_showAnalysis" OnClose="() => _showAnalysis = false" />
 
 @code {
-    private string _period = "month", _exerciseName = "", _wellbeing = "";
+    private string _period = "month", _exerciseKey = "", _wellbeing = "";
     private DateTime? _from, _to;
     private bool _showAnalysis;
     private decimal? _weight, _waist, _chest, _shoulders, _arms, _thigh, _protein, _fat, _carbs, _sleep;
@@ -202,7 +202,15 @@
 
     private List<WorkoutDocument> PeriodWorkouts => State.History.Where(w => w.CompletedAt != null && InPeriod(w.StartedAt)).ToList();
 
-    private IEnumerable<string> ExerciseNames => State.History.SelectMany(w => w.Plan.Exercises).Select(e => e.Name).Distinct().OrderBy(x => x);
+    private IReadOnlyList<(string Key, string Name)> ExerciseOptions()
+    {
+        Dictionary<string, string> names = State.Training.Exercises.ToDictionary(e => e.Key, e => e.Name);
+        List<(string Key, string Name)> exercises = State.History.OrderByDescending(w => w.StartedAt)
+            .SelectMany(w => w.Plan.Exercises.Select(e => (Key: TrainingMigration.HistoryKey(w, e, State.Training.LegacyKeys), e.Name)))
+            .DistinctBy(e => e.Key).Select(e => (e.Key, names.GetValueOrDefault(e.Key, e.Name))).ToList();
+        return exercises.GroupBy(e => e.Name).OrderBy(g => g.Key)
+            .SelectMany(g => g.Select(e => (e.Key, g.Count() > 1 ? $"{e.Name} · {e.Key}" : e.Name))).ToList();
+    }
 
     private decimal? CurrentWhtr
     {
@@ -227,10 +235,10 @@
         List<ChartPoint> points = new();
         foreach (WorkoutDocument w in PeriodWorkouts.OrderBy(x => x.StartedAt))
         {
-            HashSet<Guid> ids = w.Plan.Exercises.Where(e => string.Equals(e.Name, _exerciseName, StringComparison.OrdinalIgnoreCase)).Select(e => e.Id).ToHashSet();
+            HashSet<Guid> ids = w.Plan.Exercises.Where(e => TrainingMigration.HistoryKey(w, e, State.Training.LegacyKeys) == _exerciseKey).Select(e => e.Id).ToHashSet();
             List<SetInput> sets = w.Sets.Where(s => ids.Contains(s.ExerciseId) && !s.Warmup).ToList();
             if (sets.Count == 0) { continue; }
-            decimal val = metric == "weight" ? sets.Max(s => s.Weight) : sets.Sum(s => s.Weight * s.Reps);
+            decimal val = metric == "weight" ? sets.Max(s => ProgressAnalytics.WeightIn(w, s, State.Profile.Units)) : sets.Sum(s => ProgressAnalytics.WeightIn(w, s, State.Profile.Units) * s.Reps);
             points.Add(new(w.StartedAt, val));
         }
         return points;

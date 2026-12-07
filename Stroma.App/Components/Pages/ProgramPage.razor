@@ -1,727 +1,105 @@
 @inject SportAppState State
 
-<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:.5rem;margin-bottom:.6rem;">
-    <div>
-        <p class="eyebrow">КОНСТРУКТОР</p>
-        <h1 style="margin:0;">Программа</h1>
-    </div>
-    <div class="actions" style="margin:0;">
-        <button class="small" @onclick="() => _showAiModal = true">ИИ</button>
-        @if (State.Program != null)
-        {
-            <button class="small" @onclick="OpenProgramSettings">Настройки</button>
-        }
-    </div>
+<h1>Шаблоны тренировок</h1>
+
+<div class="actions">
+    <button class="primary" @onclick="() => Edit(null)">Новый шаблон</button>
+    <button @onclick="() => _showImport = true">Импорт шаблонов</button>
 </div>
 
-@if (!string.IsNullOrEmpty(_toast))
+@if (_draft != null)
 {
-    <div class="resume-bar" style="background:var(--success);margin-bottom:.75rem;">
-        <span>@_toast</span>
-        <button class="small quiet" style="color:#fff;" @onclick='() => _toast = ""'>×</button>
+    <div class="panel">
+        <h2>@(_draft.Name.Length == 0 ? "Новый шаблон" : "Редактирование шаблона")</h2>
+        <label>Название <input @bind="_name" /></label>
+        <label>Заметка <textarea rows="2" @bind="_notes"></textarea></label>
+        <PoolPicker @bind-Keys="_keys" />
+        <div class="actions">
+            <button class="primary" disabled="@(_keys.Count == 0)" @onclick="SaveAsync">Сохранить</button>
+            <button @onclick="() => _draft = null">Отмена</button>
+        </div>
+        @foreach (string error in _errors)
+        {
+            <p role="alert">@error</p>
+        }
     </div>
 }
 
-@if (State.Program == null)
+@if (State.Training.Workouts.Count == 0 && _draft == null)
 {
-    <div class="panel" style="text-align:center;padding:1.75rem 1rem;">
-        <h2 style="margin-top:0;">Создайте программу тренировок</h2>
-        <p class="muted">Выберите готовый шаблон, соберите дни вручную или сгенерируйте план через ChatGPT.</p>
-        <div class="actions" style="justify-content:center;margin-top:1rem;">
-            <button class="primary wide" @onclick="() => State.CreateStarterProgramAsync()">Выбрать шаблон SPORT</button>
-            <button class="wide" @onclick="CreateEmptyProgramAsync">Создать с нуля</button>
-            <button class="wide" @onclick="() => _showAiModal = true">Создать через ИИ</button>
-        </div>
-    </div>
+    <p class="muted">Шаблон хранит состав и порядок упражнений. Его можно выбрать на экране «Сегодня».</p>
 }
-else
+@foreach (WorkoutTemplate template in State.Training.Workouts)
 {
-    ProgramDocument prog = State.Program;
-    _selectedDay = Math.Clamp(_selectedDay, 0, Math.Max(0, prog.Workouts.Count - 1));
-
-    <div class="panel" style="padding:.85rem 1rem;margin-top:.25rem;">
-        <div style="font-weight:700;font-size:1.05rem;">@prog.Name</div>
-        <div class="ex-tags" style="margin-top:.4rem;">
-            <span class="badge">Цикл @prog.CurrentCycleNumber</span>
-            <span class="badge">@prog.CycleLength силовых дн.</span>
-            <span class="badge">v@prog.Version</span>
-        </div>
-    </div>
-
-    <div class="pill-scroll" role="tablist" aria-label="Тренировочные дни">
-        @for (int i = 0; i < prog.Workouts.Count; i++)
-        {
-            int d = i;
-            <button role="tab"
-                    aria-selected="@(_selectedDay == d)"
-                    class="pill @(_selectedDay == d ? "selected" : "")"
-                    @onclick="() => _selectedDay = d">
-                @prog.Workouts[d].Name
-            </button>
-        }
-        <button class="pill ghost" @onclick="OpenAddDay">+ День</button>
-    </div>
-
-    @if (prog.Workouts.Count > 0)
-    {
-        WorkoutPlan day = prog.Workouts[_selectedDay];
-
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin:.65rem 0;">
-            <div style="min-width:0;">
-                <h2 style="margin:0;">@day.Name</h2>
-                <span class="muted" style="font-size:.82rem;">@day.Exercises.Count упр. · @day.Exercises.Sum(e => e.Sets) подх. · ~@day.EstimatedMinutes мин</span>
-            </div>
-            <div class="actions" style="margin:0;flex-shrink:0;">
-                <button class="small primary" @onclick="() => State.StartWorkoutDayAsync(_selectedDay, _selectedDay < prog.CycleLength)">Начать</button>
-                <button class="small" @onclick="OpenRenameDay" title="Переименовать день">✎</button>
-                @if (prog.Workouts.Count > 1)
-                {
-                    <button class="small danger" @onclick="DeleteCurrentDayAsync" title="Удалить день">×</button>
-                }
-            </div>
-        </div>
-
-        @if (day.Exercises.Count == 0)
-        {
-            <div class="empty-state">
-                <p style="margin:0 0 .5rem;">В этом дне пока нет упражнений</p>
-                <small>Нажмите кнопку ниже, чтобы выбрать из справочника или создать своё</small>
-            </div>
-        }
-        else
-        {
-            @for (int i = 0; i < day.Exercises.Count; i++)
+    <div class="panel" @key="template.Id">
+        <h2>@template.Name</h2>
+        <p>@string.Join(" · ", template.ExerciseKeys.Select(key => State.Training.Exercises.Find(e => e.Key == key)?.Name ?? key))</p>
+        <div class="actions">
+            <button class="small" @onclick="() => Edit(template)">Редактировать</button>
+            @if (_removeId == template.Id)
             {
-                ExercisePlan ex = day.Exercises[i];
-                int idx = i;
-                <div class="ex-card">
-                    <div class="ex-card-top">
-                        <div class="ex-num">@(!string.IsNullOrWhiteSpace(ex.SupersetGroup) ? ex.SupersetGroup : (idx + 1).ToString())</div>
-                        <div class="ex-meta">
-                            <div class="ex-title">@ex.Name</div>
-                            <div class="ex-sub">@FormatSummary(ex)</div>
-                            <div class="ex-tags">
-                                @if (ex.UseSharedWeight) { <span class="badge">общий вес</span> }
-                                @if (ex.PerDumbbell) { <span class="badge">1 гантель</span> }
-                                @if (!string.IsNullOrWhiteSpace(ex.AlternateWithName)) { <span class="badge">↔ @ex.AlternateWithName</span> }
-                                @if (ex.ProgressionMode != "double") { <span class="badge">@ProgressionLabel(ex.ProgressionMode)</span> }
-                            </div>
-                        </div>
-                    </div>
-                    <div class="ex-card-actions">
-                        <div class="actions" style="margin:0;">
-                            <button class="small" disabled="@(idx == 0)" @onclick="() => MoveExerciseAsync(idx, -1)" aria-label="Выше">↑</button>
-                            <button class="small" disabled="@(idx >= day.Exercises.Count - 1)" @onclick="() => MoveExerciseAsync(idx, 1)" aria-label="Ниже">↓</button>
-                        </div>
-                        <div class="actions" style="margin:0;">
-                            <button class="small" @onclick="() => OpenEditExercise(ex)">Настроить</button>
-                            <button class="small danger" @onclick="() => RemoveExerciseAsync(ex.Id)">Удалить</button>
-                        </div>
-                    </div>
-                </div>
+                <button class="small danger" @onclick="() => DeleteAsync(template.Id)">Подтвердить удаление</button>
+                <button class="small" @onclick="() => _removeId = null">Отмена</button>
             }
-        }
-
-        <button class="primary wide" style="margin-top:.5rem;" @onclick="OpenExercisePicker">+ Добавить упражнение</button>
-    }
-}
-
-@* SHEET 1: EXERCISE PICKER *@
-@if (_sheet == "pick")
-{
-    <div class="sheet-backdrop" @onclick="CloseSheet">
-        <div class="sheet-card" @onclick:stopPropagation="true">
-            <div class="sheet-head">
-                <h2>Выбор упражнения</h2>
-                <button class="small quiet" @onclick="CloseSheet">✕</button>
-            </div>
-            <div class="sheet-body">
-                <input @bind="_search" @bind:event="oninput" placeholder="Поиск по названию..." />
-
-                <div class="pill-scroll">
-                    @foreach (string group in MuscleFilterGroups)
-                    {
-                        <button class="pill @(_muscleChip == group ? "selected" : "")"
-                                @onclick="() => _muscleChip = group">
-                            @group
-                        </button>
-                    }
-                </div>
-
-                <div class="picker-list">
-                    @foreach (ExerciseInfo item in FilteredCatalog)
-                    {
-                        <button class="picker-item" @onclick="() => SelectFromCatalog(item)">
-                            <span>
-                                <span class="picker-item-title">@item.Name</span>
-                                <span class="picker-item-sub">@item.Muscles · @item.Equipment</span>
-                            </span>
-                            <span class="muted">›</span>
-                        </button>
-                    }
-                    @if (!FilteredCatalog.Any())
-                    {
-                        <div style="padding:1rem;text-align:center;" class="muted">Ничего не найдено</div>
-                    }
-                </div>
-            </div>
-            <div class="sheet-foot">
-                <button @onclick='() => _sheet = "custom"'>+ Создать своё упражнение</button>
-            </div>
+            else
+            {
+                <button class="small" @onclick="() => _removeId = template.Id">Удалить</button>
+            }
         </div>
     </div>
 }
 
-@* SHEET 2: CREATE CUSTOM EXERCISE *@
-@if (_sheet == "custom")
+@if (_showImport)
 {
-    <div class="sheet-backdrop" @onclick="CloseSheet">
-        <div class="sheet-card" @onclick:stopPropagation="true">
-            <div class="sheet-head">
-                <h2>Своё упражнение</h2>
-                <button class="small quiet" @onclick='() => _sheet = "pick"'>← Назад</button>
-            </div>
-            <div class="sheet-body">
-                <label>Название <input @bind="_customName" placeholder="Например: Жим в хаммере" /></label>
-                <label>Основные мышцы <input @bind="_customMuscles" placeholder="Грудь, Спина, Ноги, Плечи, Руки..." /></label>
-                <label>Оборудование <input @bind="_customEquip" placeholder="Штанга / Гантели / Тренажёр" /></label>
-                <label>Краткая техника (необязательно) <textarea rows="2" @bind="_customTech"></textarea></label>
-            </div>
-            <div class="sheet-foot">
-                <button class="quiet" @onclick='() => _sheet = "pick"'>Отмена</button>
-                <button class="primary" @onclick="CreateAndSelectCustomAsync">Создать и выбрать</button>
-            </div>
-        </div>
-    </div>
+    <AiProgramModal Exercises="false" OnClose="() => _showImport = false" />
 }
-
-@* SHEET 3: EXERCISE EDITOR *@
-@if (_sheet == "edit")
-{
-    <div class="sheet-backdrop" @onclick="CloseSheet">
-        <div class="sheet-card" @onclick:stopPropagation="true">
-            <div class="sheet-head">
-                <div>
-                    <h2>@(_editId == null ? "Новое упражнение" : "Настройка упражнения")</h2>
-                    <span class="muted" style="font-size:.82rem;">@_draftSets × @_draftMin–@_draftMax · @_draftWeight @State.Profile.Units · отдых @FormatRest(_draftRest)</span>
-                </div>
-                <button class="small quiet" @onclick="CloseSheet">✕</button>
-            </div>
-
-            <div class="sheet-body">
-                <div>
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.25rem;">
-                        <span style="font-size:.86rem;font-weight:600;">Упражнение</span>
-                        <button class="small quiet" style="min-height:28px;padding:.1rem .4rem;color:var(--accent-text);" @onclick='() => _sheet = "pick"'>Выбрать из списка</button>
-                    </div>
-                    <input @bind="_draftName" placeholder="Название упражнения" />
-                </div>
-
-                <div>
-                    <span style="font-size:.86rem;font-weight:600;display:block;margin-bottom:.3rem;">Рабочих подходов</span>
-                    <div class="stepper">
-                        <button type="button" @onclick="() => _draftSets = Math.Max(1, _draftSets - 1)">−</button>
-                        <div class="stepper-val">@_draftSets</div>
-                        <button type="button" @onclick="() => _draftSets = Math.Min(15, _draftSets + 1)">+</button>
-                    </div>
-                </div>
-
-                <div class="pair-grid">
-                    <label>Повторений от <input type="number" min="1" max="100" @bind="_draftMin" /></label>
-                    <label>Повторений до <input type="number" min="1" max="100" @bind="_draftMax" /></label>
-                </div>
-
-                <div class="pair-grid">
-                    <label>Рабочий вес (@State.Profile.Units) <input type="number" min="0" step="0.5" @bind="_draftWeight" /></label>
-                    <label>Шаг повышения <input type="number" min="0.1" step="0.5" @bind="_draftStep" /></label>
-                </div>
-
-                <div class="chip-group">
-                    @foreach (decimal st in new[] { 1m, 2m, 2.5m, 5m })
-                    {
-                        <button type="button" class="chip @(_draftStep == st ? "selected" : "")" @onclick="() => _draftStep = st">Шаг @st</button>
-                    }
-                </div>
-
-                <div>
-                    <span style="font-size:.86rem;font-weight:600;display:block;margin-bottom:.3rem;">Отдых между подходами</span>
-                    <div class="chip-group" style="margin-bottom:.45rem;">
-                        @foreach ((int sec, string label) in RestPresets)
-                        {
-                            <button type="button" class="chip @(_draftRest == sec ? "selected" : "")" @onclick="() => _draftRest = sec">@label</button>
-                        }
-                    </div>
-                    <input type="number" min="0" step="15" @bind="_draftRest" placeholder="Секунд" />
-                </div>
-
-                <div class="checks" style="margin:0;">
-                    <label><input type="checkbox" @bind="_useSharedWeight" /> Общий вес во всём цикле</label>
-                    <label><input type="checkbox" @bind="_perDumbbell" /> Вес за одну гантель</label>
-                </div>
-
-                <details>
-                    <summary class="muted" style="cursor:pointer;font-weight:600;">Расширенные настройки (прогрессия, RIR, цикл)</summary>
-                    <div style="display:grid;gap:.7rem;margin-top:.7rem;">
-                        <label>Правило прогрессии
-                            <select @bind="_draftMode">
-                                <option value="double">Двойная (дошли до верха повторений → +вес)</option>
-                                <option value="fixed">Фиксированный шаг (+вес после каждой успешной)</option>
-                                <option value="percent">Процентная (+% к весу)</option>
-                                <option value="wave">Волнообразная (проценты от базового веса)</option>
-                                <option value="reps">Повторения (+1 повтор за занятие)</option>
-                                <option value="sets">Подходы (+1 подход до максимума)</option>
-                                <option value="duration">Длительность (в секундах, например планка)</option>
-                                <option value="distance">Дистанция (в метрах)</option>
-                                <option value="manual">Ручное управление</option>
-                            </select>
-                        </label>
-
-                        @if (_draftMode == "percent")
-                        {
-                            <label>Процент повышения, % <input type="number" min="0.1" step="0.5" @bind="_draftPercent" /></label>
-                        }
-                        @if (_draftMode == "sets")
-                        {
-                            <label>Максимум подходов <input type="number" min="1" @bind="_draftMaxSets" /></label>
-                        }
-                        @if (_draftMode == "duration")
-                        {
-                            <div class="pair-grid">
-                                <label>Цель, сек <input type="number" min="1" @bind="_draftDuration" /></label>
-                                <label>Шаг, сек <input type="number" min="1" @bind="_draftDurationStep" /></label>
-                            </div>
-                        }
-                        @if (_draftMode == "distance")
-                        {
-                            <div class="pair-grid">
-                                <label>Цель, м <input type="number" min="1" @bind="_draftDistance" /></label>
-                                <label>Шаг, м <input type="number" min="1" @bind="_draftDistanceStep" /></label>
-                            </div>
-                        }
-                        @if (_draftMode == "wave")
-                        {
-                            <div class="pair-grid">
-                                <label>Базовый вес <input type="number" min="0" step="0.5" @bind="_waveBase" /></label>
-                                <label>Проценты (;) <input @bind="_waveText" placeholder="75;85;65" /></label>
-                            </div>
-                        }
-
-                        <div class="pair-grid">
-                            <label>Целевой RIR <input type="number" min="0" max="10" @bind="_draftRir" placeholder="2" /></label>
-                            <label>Суперсет <input @bind="_supersetGroup" placeholder="A / B" /></label>
-                        </div>
-
-                        <label>Чередовать по чётным циклам с <input @bind="_alternateWith" placeholder="Например: Разгибания на трицепс" /></label>
-                        <label>Ключ связи по циклу <input @bind="_canonicalKey" placeholder="Например: bench_press" /></label>
-
-                        <div class="checks" style="margin:0;">
-                            <label><input type="checkbox" @bind="_increaseAllowed" /> Разрешить автоповышение веса</label>
-                        </div>
-
-                        <div class="panel" style="margin:0;padding:.75rem;">
-                            <strong style="font-size:.86rem;">Калькулятор веса после перерыва</strong>
-                            <div class="pair-grid" style="margin-top:.45rem;">
-                                <label>Старый вес <input type="number" min="0" step="0.5" @bind="_refWeight" /></label>
-                                <label>Коэф. (0.6) <input type="number" min="0" max="1" step="0.05" @bind="_coef" /></label>
-                            </div>
-                            <button type="button" class="small" style="margin-top:.5rem;" @onclick="CalcStartingWeight">Подставить вес</button>
-                        </div>
-                    </div>
-                </details>
-
-                @if (!string.IsNullOrEmpty(_sheetError))
-                {
-                    <p class="badge warn">@_sheetError</p>
-                }
-            </div>
-
-            <div class="sheet-foot">
-                <button class="quiet" @onclick="CloseSheet">Отмена</button>
-                <button class="primary" @onclick="SaveExerciseAsync">Сохранить</button>
-            </div>
-        </div>
-    </div>
-}
-
-@* SHEET 4: ADD / RENAME DAY *@
-@if (_sheet == "day")
-{
-    <div class="sheet-backdrop" @onclick="CloseSheet">
-        <div class="sheet-card" @onclick:stopPropagation="true">
-            <div class="sheet-head">
-                <h2>@(_renamingDay ? "Переименовать день" : "Новый тренировочный день")</h2>
-                <button class="small quiet" @onclick="CloseSheet">✕</button>
-            </div>
-            <div class="sheet-body">
-                <label>Название дня <input @bind="_dayNameInput" placeholder="Например: Тренировка D — Руки и плечи" /></label>
-            </div>
-            <div class="sheet-foot">
-                <button class="quiet" @onclick="CloseSheet">Отмена</button>
-                <button class="primary" @onclick="SaveDayAsync">Сохранить</button>
-            </div>
-        </div>
-    </div>
-}
-
-@* SHEET 5: PROGRAM SETTINGS *@
-@if (_sheet == "program" && State.Program != null)
-{
-    <div class="sheet-backdrop" @onclick="CloseSheet">
-        <div class="sheet-card" @onclick:stopPropagation="true">
-            <div class="sheet-head">
-                <h2>Настройки программы</h2>
-                <button class="small quiet" @onclick="CloseSheet">✕</button>
-            </div>
-            <div class="sheet-body">
-                <label>Название программы <input @bind="_progNameInput" /></label>
-                <label>Силовых дней в цикле (1–@State.Program.Workouts.Count)
-                    <input type="number" min="1" max="@State.Program.Workouts.Count" @bind="_cycleLength" />
-                </label>
-                <p class="muted" style="margin:0;font-size:.82rem;">После завершения последнего силового дня счётчик цикла автоматически увеличится на 1.</p>
-                <button class="small" @onclick="ResetToStarterAsync">Загрузить шаблон SPORT заново</button>
-            </div>
-            <div class="sheet-foot">
-                <button class="quiet" @onclick="CloseSheet">Отмена</button>
-                <button class="primary" @onclick="SaveProgramSettingsAsync">Сохранить</button>
-            </div>
-        </div>
-    </div>
-}
-
-<AiProgramModal Visible="_showAiModal" OnClose="() => _showAiModal = false" />
 
 @code {
-    private static readonly string[] MuscleFilterGroups = ["Все", "Грудь", "Спина", "Ноги", "Плечи", "Руки", "Корпус", "Кардио"];
-    private static readonly (int Sec, string Label)[] RestPresets = [(60, "1 мин"), (90, "1:30"), (120, "2 мин"), (180, "3 мин")];
+    private WorkoutTemplate? _draft;
+    private Guid? _removeId;
+    private bool _showImport;
+    private string _name = "";
+    private string? _notes;
+    private List<string> _keys = new();
+    private IReadOnlyList<string> _errors = Array.Empty<string>();
 
-    private bool _showAiModal, _renamingDay;
-    private string _sheet = "", _toast = "", _sheetError = "";
-    private int _selectedDay, _cycleLength = 3;
-
-    private string _search = "", _muscleChip = "Все";
-    private string _dayNameInput = "", _progNameInput = "";
-
-    private Guid? _editId;
-    private string _draftName = "", _canonicalKey = "", _alternateWith = "", _supersetGroup = "", _draftMode = "double";
-    private int _draftSets = 3, _draftMin = 8, _draftMax = 12, _draftRest = 120, _draftMaxSets = 5, _draftDurationStep = 5;
-    private int? _draftRir = 2, _draftDuration;
-    private decimal _draftWeight, _draftStep = 2.5m, _refWeight, _coef = 0.6m, _draftPercent = 2.5m, _draftDistanceStep = 100m;
-    private decimal? _draftDistance, _waveBase;
-    private string _waveText = "75;85;65";
-    private bool _useSharedWeight = true, _perDumbbell, _increaseAllowed = true;
-
-    private string _customName = "", _customMuscles = "", _customEquip = "", _customTech = "";
-
-    protected override void OnInitialized()
+    private void Edit(WorkoutTemplate? template)
     {
-        if (State.Program != null)
+        _draft = template ?? new WorkoutTemplate(Guid.NewGuid(), "", []);
+        _name = _draft.Name;
+        _notes = _draft.Notes;
+        _keys = _draft.ExerciseKeys.ToList();
+        _errors = Array.Empty<string>();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_draft == null)
         {
-            _cycleLength = State.Program.CycleLength;
-            _progNameInput = State.Program.Name;
-        }
-    }
-
-    private IReadOnlyList<ExerciseInfo> AllExercises => ExerciseCatalog.All(State.CustomExercises);
-
-    private IEnumerable<ExerciseInfo> FilteredCatalog => AllExercises.Where(e =>
-        (string.IsNullOrWhiteSpace(_search) || e.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) || e.Muscles.Contains(_search, StringComparison.OrdinalIgnoreCase)) &&
-        MatchesMuscleChip(e));
-
-    private bool MatchesMuscleChip(ExerciseInfo e)
-    {
-        if (_muscleChip == "Все") { return true; }
-        if (_muscleChip == "Кардио") { return e.Category is "Кардио" or "Восстановление"; }
-        if (_muscleChip == "Ноги")
-        {
-            return e.Muscles.Contains("Бёдр", StringComparison.OrdinalIgnoreCase)
-                || e.Muscles.Contains("бедр", StringComparison.OrdinalIgnoreCase)
-                || e.Muscles.Contains("Ягодиц", StringComparison.OrdinalIgnoreCase)
-                || e.Muscles.Contains("Икр", StringComparison.OrdinalIgnoreCase)
-                || e.Muscles.Contains("Ног", StringComparison.OrdinalIgnoreCase);
-        }
-        return e.Muscles.Contains(_muscleChip, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private void CloseSheet() { _sheet = ""; _sheetError = ""; }
-
-    private void OpenExercisePicker()
-    {
-        ResetDraft();
-        _search = "";
-        _muscleChip = "Все";
-        _sheet = "pick";
-    }
-
-    private void SelectFromCatalog(ExerciseInfo item)
-    {
-        _draftName = item.Name;
-        _canonicalKey = item.Name.Trim().ToLowerInvariant();
-        _perDumbbell = item.Equipment.Contains("Гантел", StringComparison.OrdinalIgnoreCase);
-        _draftStep = _perDumbbell ? 2m : 2.5m;
-        if (item.Name.Contains("Планка", StringComparison.OrdinalIgnoreCase))
-        {
-            _draftMode = "duration";
-            _draftDuration = 30;
-            _draftRest = 60;
-        }
-        _sheet = "edit";
-    }
-
-    private async Task CreateAndSelectCustomAsync()
-    {
-        if (string.IsNullOrWhiteSpace(_customName)) { return; }
-        ExerciseInfo created = new(
-            _customName.Trim(),
-            string.IsNullOrWhiteSpace(_customMuscles) ? "Не указано" : _customMuscles.Trim(),
-            string.IsNullOrWhiteSpace(_customEquip) ? "Не указано" : _customEquip.Trim(),
-            "Пользовательское",
-            Technique: string.IsNullOrWhiteSpace(_customTech) ? null : _customTech.Trim(),
-            IsCustom: true);
-        await State.SaveCustomExerciseAsync(created);
-        _customName = _customMuscles = _customEquip = _customTech = "";
-        SelectFromCatalog(created);
-    }
-
-    private void OpenEditExercise(ExercisePlan ex)
-    {
-        _editId = ex.Id;
-        _draftName = ex.Name;
-        _canonicalKey = ex.CanonicalKey ?? "";
-        _alternateWith = ex.AlternateWithName ?? "";
-        _supersetGroup = ex.SupersetGroup ?? "";
-        _draftSets = ex.Sets;
-        _draftMin = ex.MinReps;
-        _draftMax = ex.MaxReps;
-        _draftWeight = ex.Weight;
-        _draftStep = ex.Step;
-        _draftMode = ex.ProgressionMode;
-        _draftRir = ex.TargetRir;
-        _draftRest = ex.RestSeconds;
-        _useSharedWeight = ex.UseSharedWeight;
-        _perDumbbell = ex.PerDumbbell;
-        _increaseAllowed = ex.IncreaseAllowed;
-        _draftPercent = ex.ProgressionPercent;
-        _draftMaxSets = ex.MaxSets;
-        _draftDuration = ex.TargetDurationSeconds;
-        _draftDurationStep = ex.DurationStep;
-        _draftDistance = ex.TargetDistance;
-        _draftDistanceStep = ex.DistanceStep;
-        _waveBase = ex.WaveBaseWeight;
-        _waveText = ex.WavePercentages != null ? string.Join(";", ex.WavePercentages) : "75;85;65";
-        _sheetError = "";
-        _sheet = "edit";
-    }
-
-    private void ResetDraft()
-    {
-        _editId = null; _draftName = ""; _canonicalKey = ""; _alternateWith = ""; _supersetGroup = "";
-        _draftSets = 3; _draftMin = 8; _draftMax = 12; _draftWeight = 0; _draftStep = 2.5m;
-        _draftMode = "double"; _draftRir = 2; _draftRest = 120;
-        _useSharedWeight = true; _perDumbbell = false; _increaseAllowed = true;
-        _draftPercent = 2.5m; _draftMaxSets = 5; _draftDuration = null; _draftDurationStep = 5;
-        _draftDistance = null; _draftDistanceStep = 100m; _waveBase = null; _waveText = "75;85;65";
-        _sheetError = "";
-    }
-
-    private void CalcStartingWeight()
-    {
-        if (_refWeight >= 0 && _coef is >= 0 and <= 1 && _draftStep > 0)
-        {
-            _draftWeight = Progression.StartingWeight(_refWeight, _coef, _draftStep);
-        }
-    }
-
-    private async Task SaveExerciseAsync()
-    {
-        if (State.Program == null || string.IsNullOrWhiteSpace(_draftName))
-        {
-            _sheetError = "Укажите название упражнения.";
             return;
         }
-        if (_draftSets < 1 || _draftMin < 1 || _draftMax < _draftMin || _draftWeight < 0 || _draftStep <= 0)
+        (TrainingLibrary? next, _errors) =
+            TrainingImport.MergeWorkouts(new[] { _draft with { Name = _name, Notes = _notes, ExerciseKeys = _keys } }, State.Training);
+        if (next != null && await State.SaveTrainingAsync(next))
         {
-            _sheetError = "Проверьте подходы, повторения, вес и шаг.";
-            return;
+            _draft = null;
         }
-
-        List<decimal>? wavePcts = null;
-        if (_draftMode == "wave")
+        else if (next != null)
         {
-            wavePcts = _waveText.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(s => decimal.TryParse(s.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture, out decimal v) ? v : 0m)
-                .Where(v => v > 0)
-                .ToList();
-            if (_waveBase is not > 0 || wavePcts.Count == 0) { _sheetError = "Укажите базовый вес и проценты волны."; return; }
+            _errors = new[] { State.StatusMessage };
         }
-
-        List<WorkoutPlan> days = State.Program.Workouts.ToList();
-        WorkoutPlan day = days[_selectedDay];
-        List<ExercisePlan> list = day.Exercises.ToList();
-
-        ExercisePlan ex = new(
-            _editId ?? Guid.NewGuid(),
-            _draftName.Trim(),
-            _draftSets,
-            _draftMin,
-            _draftMax,
-            _draftWeight,
-            _draftStep,
-            _draftRir,
-            _draftRest,
-            _increaseAllowed,
-            _draftMode,
-            ProgressionPercent: _draftPercent,
-            MaxSets: _draftMaxSets,
-            TargetDurationSeconds: _draftDuration,
-            TargetDistance: _draftDistance,
-            DurationStep: _draftDurationStep,
-            DistanceStep: _draftDistanceStep,
-            WaveBaseWeight: _waveBase,
-            WavePercentages: wavePcts,
-            CanonicalKey: string.IsNullOrWhiteSpace(_canonicalKey) ? _draftName.Trim().ToLowerInvariant() : _canonicalKey.Trim().ToLowerInvariant(),
-            UseSharedWeight: _useSharedWeight,
-            PerDumbbell: _perDumbbell,
-            SupersetGroup: string.IsNullOrWhiteSpace(_supersetGroup) ? null : _supersetGroup.Trim(),
-            AlternateWithName: string.IsNullOrWhiteSpace(_alternateWith) ? null : _alternateWith.Trim());
-
-        int idx = list.FindIndex(x => x.Id == ex.Id);
-        if (idx < 0) { list.Add(ex); } else { list[idx] = ex; }
-
-        days[_selectedDay] = day with { Exercises = list };
-        await State.SaveProgramAsync(State.Program with { Workouts = days, Version = State.Program.Version + 1 });
-        _toast = _editId == null ? $"Добавлено: {ex.Name}" : $"Обновлено: {ex.Name}";
-        CloseSheet();
     }
 
-    private async Task MoveExerciseAsync(int index, int delta)
+    private async Task DeleteAsync(Guid id)
     {
-        if (State.Program == null) { return; }
-        List<WorkoutPlan> days = State.Program.Workouts.ToList();
-        WorkoutPlan day = days[_selectedDay];
-        List<ExercisePlan> list = day.Exercises.ToList();
-        int target = index + delta;
-        if (target < 0 || target >= list.Count) { return; }
-        (list[index], list[target]) = (list[target], list[index]);
-        days[_selectedDay] = day with { Exercises = list };
-        await State.SaveProgramAsync(State.Program with { Workouts = days, Version = State.Program.Version + 1 });
-    }
-
-    private async Task RemoveExerciseAsync(Guid id)
-    {
-        if (State.Program == null) { return; }
-        List<WorkoutPlan> days = State.Program.Workouts.ToList();
-        WorkoutPlan day = days[_selectedDay];
-        days[_selectedDay] = day with { Exercises = day.Exercises.Where(x => x.Id != id).ToList() };
-        await State.SaveProgramAsync(State.Program with { Workouts = days, Version = State.Program.Version + 1 });
-    }
-
-    private void OpenAddDay()
-    {
-        _renamingDay = false;
-        _dayNameInput = $"Тренировка {(char)('A' + Math.Min(25, State.Program?.Workouts.Count ?? 0))}";
-        _sheet = "day";
-    }
-
-    private void OpenRenameDay()
-    {
-        if (State.Program == null || State.Program.Workouts.Count == 0) { return; }
-        _renamingDay = true;
-        _dayNameInput = State.Program.Workouts[_selectedDay].Name;
-        _sheet = "day";
-    }
-
-    private async Task SaveDayAsync()
-    {
-        if (State.Program == null || string.IsNullOrWhiteSpace(_dayNameInput)) { return; }
-        List<WorkoutPlan> days = State.Program.Workouts.ToList();
-        if (_renamingDay)
+        List<WorkoutTemplate> workouts = State.Training.Workouts.Where(w => w.Id != id).ToList();
+        if (await State.SaveTrainingAsync(State.Training with { Workouts = workouts }))
         {
-            days[_selectedDay] = days[_selectedDay] with { Name = _dayNameInput.Trim() };
+            _removeId = null;
+            if (_draft?.Id == id)
+            {
+                _draft = null;
+            }
         }
-        else
-        {
-            days.Add(new(Guid.NewGuid(), _dayNameInput.Trim(), new()));
-            _selectedDay = days.Count - 1;
-        }
-        await State.SaveProgramAsync(State.Program with { Workouts = days, Version = State.Program.Version + 1 });
-        CloseSheet();
     }
-
-    private async Task DeleteCurrentDayAsync()
-    {
-        if (State.Program == null || State.Program.Workouts.Count <= 1) { return; }
-        List<WorkoutPlan> days = State.Program.Workouts.ToList();
-        days.RemoveAt(_selectedDay);
-        _selectedDay = Math.Clamp(_selectedDay, 0, days.Count - 1);
-        int cycle = Math.Clamp(State.Program.CycleLength, 1, days.Count);
-        await State.SaveProgramAsync(State.Program with { Workouts = days, CycleLength = cycle, Version = State.Program.Version + 1 });
-        _toast = "День удалён.";
-    }
-
-    private void OpenProgramSettings()
-    {
-        if (State.Program == null) { return; }
-        _progNameInput = State.Program.Name;
-        _cycleLength = State.Program.CycleLength;
-        _sheet = "program";
-    }
-
-    private async Task SaveProgramSettingsAsync()
-    {
-        if (State.Program == null || string.IsNullOrWhiteSpace(_progNameInput)) { return; }
-        int len = Math.Clamp(_cycleLength, 1, Math.Max(1, State.Program.Workouts.Count));
-        await State.SaveProgramAsync(State.Program with
-        {
-            Name = _progNameInput.Trim(),
-            CycleLength = len,
-            Version = State.Program.Version + 1
-        });
-        _toast = "Настройки программы сохранены.";
-        CloseSheet();
-    }
-
-    private async Task CreateEmptyProgramAsync()
-    {
-        ProgramDocument empty = new(Guid.NewGuid(), "Моя программа", 1, new()
-        {
-            new(Guid.NewGuid(), "Тренировка A", new())
-        }, CycleLength: 1, CurrentCycleNumber: 1, CreatedAt: DateTimeOffset.UtcNow);
-        await State.SaveProgramAsync(empty);
-        _selectedDay = 0;
-    }
-
-    private async Task ResetToStarterAsync()
-    {
-        await State.CreateStarterProgramAsync();
-        _selectedDay = 0;
-        _toast = "Загружен шаблон SPORT.";
-        CloseSheet();
-    }
-
-    private string FormatSummary(ExercisePlan ex)
-    {
-        string load = ex.ProgressionMode switch
-        {
-            "duration" => $"{ex.TargetDurationSeconds ?? 30} с",
-            "distance" => $"{ex.TargetDistance ?? 100} м",
-            _ => $"{ex.Weight} {State.Profile.Units}"
-        };
-        return $"{ex.Sets} × {ex.MinReps}–{ex.MaxReps} · {load} · Отдых {FormatRest(ex.RestSeconds)}";
-    }
-
-    private static string FormatRest(int seconds) =>
-        seconds >= 60 ? $"{seconds / 60}:{seconds % 60:00}" : $"{seconds} с";
-
-    private static string ProgressionLabel(string mode) => mode switch
-    {
-        "fixed" => "фикс. шаг",
-        "percent" => "процентная",
-        "wave" => "волна",
-        "reps" => "повторения",
-        "sets" => "подходы",
-        "duration" => "время",
-        "distance" => "дистанция",
-        "manual" => "ручная",
-        _ => "двойная"
-    };
 }

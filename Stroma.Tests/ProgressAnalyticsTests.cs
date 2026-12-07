@@ -28,9 +28,9 @@ public sealed class ProgressAnalyticsTests
     {
         DateTime localDay = new(2026, 5, 4, 12, 0, 0, DateTimeKind.Local); DateTimeOffset start = new(localDay); Guid exerciseId = Guid.NewGuid();
         WorkoutPlan plan = new(Guid.NewGuid(), "A", new());
-        WorkoutDocument done = new(Guid.NewGuid(), Guid.NewGuid(), 1, plan, start, start.AddHours(1), new() { new(Guid.NewGuid(), exerciseId, 20, 10, null, false, false, false), new(Guid.NewGuid(), exerciseId, 10, 10, null, true, false, false) }, 1);
+        WorkoutDocument done = new(Guid.NewGuid(), Guid.NewGuid(), 1, plan, start, start.AddHours(1), new() { new(Guid.NewGuid(), exerciseId, 20, 10, false, false, false), new(Guid.NewGuid(), exerciseId, 10, 10, true, false, false) }, 1);
         WorkoutDocument incomplete = done with { Id = Guid.NewGuid(), StartedAt = start.AddDays(7), CompletedAt = null };
-        WorkoutDocument warmupOnly = done with { Id = Guid.NewGuid(), StartedAt = start.AddDays(14), Sets = new() { new(Guid.NewGuid(), exerciseId, 10, 10, null, true, false, false) } };
+        WorkoutDocument warmupOnly = done with { Id = Guid.NewGuid(), StartedAt = start.AddDays(14), Sets = new() { new(Guid.NewGuid(), exerciseId, 10, 10, true, false, false) } };
         IReadOnlyList<ChartPoint> points = ProgressAnalytics.WeeklyWorkingVolume(new[] { done, incomplete, warmupOnly }, localDay.Date, localDay.Date.AddDays(20));
         Assert.Single(points); Assert.Equal(200m, points[0].Value); Assert.Equal(localDay.Date, points[0].At.LocalDateTime.Date);
     }
@@ -38,7 +38,7 @@ public sealed class ProgressAnalyticsTests
     public void WeeklyVolumeIncludesWholeWeeksIntersectingPeriod()
     {
         DateTime localDay = new(2026, 5, 4, 12, 0, 0, DateTimeKind.Local); DateTimeOffset start = new(localDay); Guid exerciseId = Guid.NewGuid();
-        WorkoutDocument workout = new(Guid.NewGuid(), Guid.NewGuid(), 1, new(Guid.NewGuid(), "A", new()), start, start.AddHours(1), new() { new(Guid.NewGuid(), exerciseId, 20, 10, null, false, false, false) }, 1);
+        WorkoutDocument workout = new(Guid.NewGuid(), Guid.NewGuid(), 1, new(Guid.NewGuid(), "A", new()), start, start.AddHours(1), new() { new(Guid.NewGuid(), exerciseId, 20, 10, false, false, false) }, 1);
         IReadOnlyList<ChartPoint> points = ProgressAnalytics.WeeklyWorkingVolume(new[] { workout }, localDay.Date.AddDays(2), localDay.Date.AddDays(3));
         Assert.Single(points); Assert.Equal(200m, points[0].Value);
     }
@@ -46,8 +46,8 @@ public sealed class ProgressAnalyticsTests
     public void EstimatedMaximumUsesOnlyRecordedWorkingSets()
     {
         DateTime localDay = new(2026, 5, 4, 12, 0, 0, DateTimeKind.Local); DateTimeOffset start = new(localDay); Guid exerciseId = Guid.NewGuid();
-        ExercisePlan exercise = new(exerciseId, "Жим", 1, 8, 12, 30, 2.5m, 2, 120);
-        WorkoutDocument workout = new(Guid.NewGuid(), Guid.NewGuid(), 1, new(Guid.NewGuid(), "A", new() { exercise }), start, start.AddHours(1), new() { new(Guid.NewGuid(), exerciseId, 30, 10, null, false, false, false), new(Guid.NewGuid(), exerciseId, 100, 1, null, true, false, false) }, 1);
+        ExercisePlan exercise = new(exerciseId, "Жим", 1, 8, 12, 30, 2.5m, 120);
+        WorkoutDocument workout = new(Guid.NewGuid(), Guid.NewGuid(), 1, new(Guid.NewGuid(), "A", new() { exercise }), start, start.AddHours(1), new() { new(Guid.NewGuid(), exerciseId, 30, 10, false, false, false), new(Guid.NewGuid(), exerciseId, 100, 1, true, false, false) }, 1);
         IReadOnlyList<ChartPoint> points = ProgressAnalytics.EstimatedOneRepMax(new[] { workout }, "Жим", localDay.Date, localDay.Date);
         Assert.Single(points); Assert.Equal(40m, points[0].Value);
     }
@@ -55,8 +55,8 @@ public sealed class ProgressAnalyticsTests
     public void OneRepetitionUsesRecordedWeightAsMaximum()
     {
         DateTime localDay = new(2026, 5, 4, 12, 0, 0, DateTimeKind.Local); DateTimeOffset start = new(localDay); Guid exerciseId = Guid.NewGuid();
-        ExercisePlan exercise = new(exerciseId, "Жим", 1, 1, 1, 100, 2.5m, 1, 120);
-        WorkoutDocument workout = new(Guid.NewGuid(), Guid.NewGuid(), 1, new(Guid.NewGuid(), "A", new() { exercise }), start, start.AddHours(1), new() { new(Guid.NewGuid(), exerciseId, 100, 1, null, false, false, false) }, 1);
+        ExercisePlan exercise = new(exerciseId, "Жим", 1, 1, 1, 100, 2.5m, 120);
+        WorkoutDocument workout = new(Guid.NewGuid(), Guid.NewGuid(), 1, new(Guid.NewGuid(), "A", new() { exercise }), start, start.AddHours(1), new() { new(Guid.NewGuid(), exerciseId, 100, 1, false, false, false) }, 1);
         IReadOnlyList<ChartPoint> points = ProgressAnalytics.EstimatedOneRepMax(new[] { workout }, "Жим", localDay.Date, localDay.Date);
         Assert.Single(points); Assert.Equal(100m, points[0].Value);
     }

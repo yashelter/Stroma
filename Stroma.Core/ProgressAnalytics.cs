@@ -2,6 +2,25 @@ namespace Stroma.Core;
 
 public static class ProgressAnalytics
 {
+    private const decimal KILOGRAMS_PER_POUND = 0.45359237m;
+
+    public static decimal WeightIn(WorkoutDocument workout, SetInput set, string unit)
+    {
+        ExercisePlan? plan = workout.Plan.Exercises.Find(e => e.Id == set.ExerciseId);
+        if (plan?.ProgressRevision.HasValue != true)
+        {
+            return set.Weight;
+        }
+        if (plan.LoadUnit == "lb" && unit == "kg")
+        {
+            return set.Weight * KILOGRAMS_PER_POUND;
+        }
+        return plan.LoadUnit != "lb" && unit == "lb" ? set.Weight / KILOGRAMS_PER_POUND : set.Weight;
+    }
+
+    public static decimal WorkingVolume(WorkoutDocument workout, string unit) =>
+        workout.Sets.Where(s => !s.Warmup).Sum(s => WeightIn(workout, s, unit) * s.Reps);
+
     public static IReadOnlyList<ChartPoint> Measurements(IReadOnlyCollection<MeasurementInput> measurements, bool weight, DateTime from, DateTime to)
     {
         return measurements.Where(item => item.At.ToLocalTime().Date >= from.Date && item.At.ToLocalTime().Date <= to.Date)
@@ -54,7 +73,7 @@ public static class ProgressAnalytics
         return result;
     }
 
-    public static IReadOnlyList<ChartPoint> WeeklyWorkingVolume(IReadOnlyCollection<WorkoutDocument> workouts, DateTime from, DateTime to)
+    public static IReadOnlyList<ChartPoint> WeeklyWorkingVolume(IReadOnlyCollection<WorkoutDocument> workouts, DateTime from, DateTime to, string unit = "kg")
     {
         if (from.Date > to.Date) { return Array.Empty<ChartPoint>(); }
         DateTime firstWeek = from.Date.AddDays(-Math.Min(((int)from.DayOfWeek + 6) % 7, (from.Date - DateTime.MinValue).Days));
@@ -63,19 +82,22 @@ public static class ProgressAnalytics
             .GroupBy(workout => { DateTime date = workout.StartedAt.ToLocalTime().Date; return date.AddDays(-Math.Min(((int)date.DayOfWeek + 6) % 7, (date - DateTime.MinValue).Days)); })
             .Where(group => group.Key >= firstWeek && group.Key <= lastWeek)
             .OrderBy(group => group.Key)
-            .Select(group => new ChartPoint(new DateTimeOffset(group.Key), group.Sum(workout => workout.Sets.Where(set => !set.Warmup).Sum(set => set.Weight * set.Reps))))
+            .Select(group => new ChartPoint(new DateTimeOffset(group.Key), group.Sum(workout => WorkingVolume(workout, unit))))
             .ToList();
     }
 
-    public static IReadOnlyList<ChartPoint> EstimatedOneRepMax(IReadOnlyCollection<WorkoutDocument> workouts, string exerciseName, DateTime from, DateTime to)
+    public static IReadOnlyList<ChartPoint> EstimatedOneRepMax(IReadOnlyCollection<WorkoutDocument> workouts, string exercise,
+        DateTime from, DateTime to, bool byKey = false, string unit = "kg", LegacyExerciseKeys? legacyKeys = null)
     {
         List<ChartPoint> result = new();
         foreach (WorkoutDocument workout in workouts.Where(item => item.CompletedAt.HasValue && item.StartedAt.ToLocalTime().Date >= from.Date && item.StartedAt.ToLocalTime().Date <= to.Date).OrderBy(item => item.StartedAt))
         {
-            HashSet<Guid> exercises = workout.Plan.Exercises.Where(item => string.Equals(item.Name, exerciseName, StringComparison.OrdinalIgnoreCase)).Select(item => item.Id).ToHashSet();
+            HashSet<Guid> exercises = workout.Plan.Exercises.Where(item => string.Equals(
+                byKey ? TrainingMigration.HistoryKey(workout, item, legacyKeys) : item.Name, exercise, StringComparison.OrdinalIgnoreCase))
+                .Select(item => item.Id).ToHashSet();
             List<SetInput> sets = workout.Sets.Where(item => exercises.Contains(item.ExerciseId) && !item.Warmup && item.Weight > 0 && item.Reps is > 0 and <= 30).ToList();
             if (sets.Count == 0) { continue; }
-            result.Add(new(workout.StartedAt, sets.Max(item => item.Reps == 1 ? item.Weight : Math.Round(item.Weight * (1m + item.Reps / 30m), 1))));
+            result.Add(new(workout.StartedAt, sets.Max(item => item.Reps == 1 ? WeightIn(workout, item, unit) : Math.Round(WeightIn(workout, item, unit) * (1m + item.Reps / 30m), 1))));
         }
         return result;
     }

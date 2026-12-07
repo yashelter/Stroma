@@ -1,4 +1,4 @@
-﻿@page "/"
+@page "/"
 @inject SportAppState State
 @implements IDisposable
 
@@ -22,9 +22,13 @@ else if (State.Section == "Плавание")
 {
     <CardioPage InitialType="Плавание" />
 }
-else if (State.Section == "Программа")
+else if (State.Section == "Шаблоны")
 {
     <ProgramPage />
+}
+else if (State.Section == "Упражнения")
+{
+    <ExercisesPage />
 }
 else if (State.Section == "История")
 {

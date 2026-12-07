@@ -22,7 +22,7 @@ public sealed class SqliteRepositoryTests : IDisposable
         await repo.SaveWorkoutAsync(workout);
 
         Guid exId = prog.Workouts[0].Exercises[0].Id;
-        SetInput set1 = new(Guid.NewGuid(), exId, 40m, 10, 2, false, false, false);
+        SetInput set1 = new(Guid.NewGuid(), exId, 40m, 10, false, false, false);
         await repo.UpsertSetAsync(workout.Id, set1, "squat", 0);
 
         WorkoutDocument? loadedActive = await repo.GetActiveWorkoutAsync();
@@ -41,6 +41,52 @@ public sealed class SqliteRepositoryTests : IDisposable
         IReadOnlyList<WorkoutDocument> restored = await repo.GetWorkoutHistoryAsync();
         Assert.Single(restored);
         Assert.Equal("Alex", (await repo.GetProfileAsync()).Name);
+    }
+
+    [Fact]
+    public async Task LegacyProgramAndActiveWorkoutSurviveLibraryMigrationAndRestore()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        await repo.InitializeAsync();
+        await repo.SaveProfileAsync((await repo.GetProfileAsync()) with { Units = "lb" });
+        ProgramDocument program = StarterProgram.Create();
+        WorkoutPlan day = program.Workouts[0];
+        ExercisePlan bench = day.Exercises.Find(e => e.CanonicalKey == "bench_press")!;
+        day.Exercises[day.Exercises.IndexOf(bench)] = bench with { Weight = 60m };
+        await repo.SaveProgramAsync(program);
+        WorkoutDocument active = new(Guid.NewGuid(), program.Id, program.Version, day, DateTimeOffset.UtcNow, null,
+            [new SetInput(Guid.NewGuid(), bench.Id, 60m, 12, false, false, false)], 1);
+        await repo.SaveWorkoutAsync(active);
+
+        TrainingLibrary initial = await repo.GetTrainingLibraryAsync();
+        PoolExercise exercise = Assert.Single(initial.Exercises, e => e.Key == "bench_press");
+        Assert.Equal(60m, exercise.StartWeight);
+        Assert.Equal("lb", exercise.LoadUnit);
+        Assert.Equal(new[] { 12, 10, 8 }, exercise.RepsByStage);
+        Assert.Equal(program.Workouts.Count, initial.Workouts.Count);
+        Assert.Contains(initial.Exercises, e => e.Name == "Разгибания на трицепс");
+        WorkoutDocument migrated = Assert.IsType<WorkoutDocument>(await repo.GetActiveWorkoutAsync());
+        Assert.Equal(active.Id, migrated.Id);
+        Assert.Equal(60m, Assert.Single(migrated.Sets).Weight);
+        Assert.Equal(exercise.Key, TrainingMigration.HistoryKey(migrated, migrated.Plan.Exercises.Find(e => e.Id == bench.Id)!));
+
+        ExerciseProgress accepted = new(Revision: 1, Stage: 1);
+        TrainingLibrary updated = initial with { Progress = new() { [exercise.Key] = accepted } };
+        Assert.True(await repo.TrySaveTrainingLibraryAsync(updated));
+        Assert.False(await repo.TrySaveTrainingLibraryAsync(initial));
+        SportBackup backup = await repo.ExportBackupAsync();
+        await Assert.ThrowsAsync<NullReferenceException>(() => repo.ImportBackupAsync(backup with
+        {
+            CustomExercises = [new ExerciseInfo(null!, "", "", "")]
+        }));
+        Assert.Equal(accepted, (await repo.GetTrainingLibraryAsync()).ProgressFor(exercise.Key));
+        Assert.Equal(active.Id, (await repo.GetActiveWorkoutAsync())?.Id);
+        await repo.ImportBackupAsync(backup);
+        Assert.Equal(accepted, (await repo.GetTrainingLibraryAsync()).ProgressFor(exercise.Key));
+        Assert.Equal(active.Id, (await repo.GetActiveWorkoutAsync())?.Id);
+
+        await repo.ImportBackupAsync(backup with { SchemaVersion = 1, Training = null });
+        Assert.Equal(60m, (await repo.GetTrainingLibraryAsync()).Exercises.Find(e => e.Key == exercise.Key)?.StartWeight);
     }
 
     public void Dispose()

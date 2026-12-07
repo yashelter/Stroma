@@ -12,7 +12,7 @@ public sealed class XlsxExporterTests
         WorkoutDocument workout = new(
             Guid.NewGuid(), prog.Id, 1, prog.Workouts[0],
             DateTimeOffset.UtcNow.AddMinutes(-45), DateTimeOffset.UtcNow,
-            new() { new(Guid.NewGuid(), prog.Workouts[0].Exercises[0].Id, 40m, 10, 2, false, false, false) }, 1);
+            new() { new(Guid.NewGuid(), prog.Workouts[0].Exercises[0].Id, 40m, 10, false, false, false) }, 1);
 
         SportBackup backup = new(1, DateTimeOffset.UtcNow,
             new("Test", 28, 178m, 78m, "Гипертрофия", "Europe/Moscow"),

@@ -23,8 +23,8 @@ public sealed class CycleEngineTests
     [Fact]
     public void IndependentSlotWeightDoesNotOverwriteOtherDays()
     {
-        ExercisePlan benchA = new(Guid.NewGuid(), "Жим лёжа", 3, 8, 12, 60m, 2.5m, 2, 120, CanonicalKey: "bench", UseSharedWeight: false);
-        ExercisePlan benchC = new(Guid.NewGuid(), "Жим лёжа", 3, 12, 15, 45m, 2.5m, 2, 90, CanonicalKey: "bench", UseSharedWeight: true);
+        ExercisePlan benchA = new(Guid.NewGuid(), "Жим лёжа", 3, 8, 12, 60m, 2.5m, 120, CanonicalKey: "bench", UseSharedWeight: false);
+        ExercisePlan benchC = new(Guid.NewGuid(), "Жим лёжа", 3, 12, 15, 45m, 2.5m, 90, CanonicalKey: "bench", UseSharedWeight: true);
         ProgramDocument prog = new(Guid.NewGuid(), "Test", 1, new()
         {
             new(Guid.NewGuid(), "A", new() { benchA }),

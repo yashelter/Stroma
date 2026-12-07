@@ -1,114 +1,106 @@
 @inject SportAppState State
 @inject IPlatformBridge Platform
 
-@if (Visible)
-{
-    <div class="modal-backdrop" @onclick="Close">
-        <div class="modal-card" @onclick:stopPropagation="true">
-            <p class="eyebrow">ПРОГРАММА ЧЕРЕЗ ИИ</p>
-            <h2>Экспорт и импорт для ИИ</h2>
-
-            <div class="actions">
-                <button class="primary small" @onclick="CopyExportPromptAsync">Скопировать программу + инструкцию для ИИ</button>
-                <button class="small" @onclick="PickFileAsync">Загрузить из файла (.json)</button>
-            </div>
-
-            @if (!string.IsNullOrEmpty(_copyStatus))
-            {
-                <p class="badge ok">@_copyStatus</p>
-            }
-
-            <label style="display:block; margin-top:.75rem;">
-                Вставьте JSON (или ответ ИИ с блоком ```json ... ```)
-                <textarea rows="8" @bind="_rawInput" placeholder='{"name": "...", "workouts": [...]}'></textarea>
-            </label>
-
-            <div class="actions">
-                <button class="primary" @onclick="PreviewImport">Проверить и показать предпросмотр</button>
-                <button class="quiet" @onclick="Close">Закрыть</button>
-            </div>
-
-            @if (_errors.Count > 0)
-            {
-                <div class="panel" style="border-color:var(--danger); background:var(--danger-soft);">
-                    <strong>Ошибки формата:</strong>
-                    <ul style="margin:.4rem 0 0; padding-left:1.2rem;">
-                        @foreach (string err in _errors)
-                        {
-                            <li>@err</li>
-                        }
-                    </ul>
-                </div>
-            }
-
-            @if (_preview != null)
-            {
-                <div class="panel" style="border-color:var(--success);">
-                    <p class="eyebrow">ПРЕДПРОСМОТР ПРОГРАММЫ</p>
-                    <h3>@_preview.Name</h3>
-                    <p class="muted">Силовых дней в цикле: @_preview.CycleLength · Всего дней: @_preview.Workouts.Count</p>
-                    @foreach (WorkoutPlan day in _preview.Workouts)
-                    {
-                        <p style="margin:.35rem 0;">
-                            <strong>@day.Name:</strong>
-                            @string.Join(", ", day.Exercises.Select(e => $"{e.Name} ({e.Sets}×{e.MinReps}–{e.MaxReps}, {e.Weight} кг)"))
-                        </p>
-                    }
-                    <div class="actions">
-                        <button class="primary" @onclick="ConfirmImportAsync">Подтвердить и активировать программу</button>
-                    </div>
-                </div>
-            }
+<div class="modal-backdrop" @onclick="OnClose">
+    <div class="modal-card" @onclick:stopPropagation="true">
+        <h2>@(Exercises ? "Импорт пула упражнений" : "Импорт шаблонов тренировок")</h2>
+        <div class="actions">
+            <button class="small" @onclick="CopyPromptAsync">Скопировать инструкцию для ИИ</button>
+            <button class="small" @onclick="PickFileAsync">Открыть файл JSON</button>
         </div>
+        @if (_copied)
+        {
+            <p role="status">Инструкция скопирована.</p>
+        }
+        <label>JSON
+            <textarea rows="8" value="@_rawInput" @oninput="ChangeInput"></textarea>
+        </label>
+        <div class="actions">
+            <button class="primary" @onclick="Preview">Проверить</button>
+            <button @onclick="OnClose">Закрыть</button>
+        </div>
+        @foreach (string error in _errors)
+        {
+            <p role="alert">@error</p>
+        }
+        @if (_preview != null)
+        {
+            <h3>После импорта</h3>
+            @if (Exercises)
+            {
+                <ul>
+                    @foreach (PoolExercise exercise in _preview.Exercises)
+                    {
+                        ExercisePlan plan = TrainingProgression.Resolve(exercise, _preview.ProgressFor(exercise.Key));
+                        <li>@exercise.Name · @exercise.Key · @(SportAppState.NeedsStartingWeight(exercise) ? "Стартовый вес не задан" : TrainingTargetText.Plan(plan))</li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <ul>
+                    @foreach (WorkoutTemplate workout in _preview.Workouts)
+                    {
+                        <li>@workout.Name · @string.Join(", ", workout.ExerciseKeys.Select(key => _preview.Exercises.Find(e => e.Key == key)?.Name ?? key))</li>
+                    }
+                </ul>
+            }
+            <button class="primary" @onclick="ConfirmAsync">Импортировать</button>
+        }
     </div>
-}
+</div>
 
 @code {
-    [Parameter] public bool Visible { get; set; }
+    [Parameter] public bool Exercises { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 
     private string _rawInput = "";
-    private string _copyStatus = "";
-    private List<string> _errors = new();
-    private ProgramDocument? _preview;
+    private bool _copied;
+    private TrainingLibrary? _preview;
+    private IReadOnlyList<string> _errors = Array.Empty<string>();
 
-    private async Task CopyExportPromptAsync()
+    private void ChangeInput(ChangeEventArgs args)
     {
-        string text = AiProgramCodec.ExportProgramWithInstructions(State.Program, State.Profile);
-        await Platform.CopyToClipboardAsync(text);
-        _copyStatus = "Промпт со схемой и текущей программой скопирован!";
+        _rawInput = args.Value?.ToString() ?? "";
+        _preview = null;
+        _errors = Array.Empty<string>();
+    }
+
+    private async Task CopyPromptAsync()
+    {
+        await Platform.CopyToClipboardAsync(Exercises ? TrainingImport.ExercisePrompt(State.Training) : TrainingImport.WorkoutPrompt(State.Training));
+        _copied = true;
     }
 
     private async Task PickFileAsync()
     {
-        string? content = await Platform.PickTextFileAsync();
-        if (!string.IsNullOrWhiteSpace(content))
+        string? text = await Platform.PickTextFileAsync();
+        if (text != null)
         {
-            _rawInput = content;
-            PreviewImport();
+            _rawInput = text;
+            Preview();
         }
     }
 
-    private void PreviewImport()
+    private void Preview()
     {
-        _errors.Clear();
-        (_preview, _errors) = AiProgramCodec.ParseAndValidate(_rawInput);
+        (_preview, _errors) = TrainingImport.Parse(_rawInput, State.Training, Exercises);
     }
 
-    private async Task ConfirmImportAsync()
+    private async Task ConfirmAsync()
     {
-        if (_preview == null) { return; }
-        ProgramDocument next = _preview with { Version = (State.Program?.Id == _preview.Id ? State.Program.Version + 1 : 1) };
-        await State.SaveProgramAsync(next);
-        _preview = null;
-        _rawInput = "";
-        await Close();
-    }
-
-    private async Task Close()
-    {
-        _copyStatus = "";
-        _errors.Clear();
-        await OnClose.InvokeAsync();
+        if (_preview == null)
+        {
+            return;
+        }
+        if (await State.SaveTrainingAsync(_preview))
+        {
+            await OnClose.InvokeAsync();
+        }
+        else
+        {
+            _preview = null;
+            _errors = new[] { State.StatusMessage };
+        }
     }
 }

@@ -1,0 +1,73 @@
+@inject SportAppState State
+
+@if (Keys.Count > 0)
+{
+    <ol class="list">
+        @for (int i = 0; i < Keys.Count; i++)
+        {
+            int index = i;
+            PoolExercise? exercise = State.Training.Exercises.Find(e => e.Key == Keys[index]);
+            if (exercise != null)
+            {
+                <li @key="exercise.Key">
+                    <strong>@TrainingTargetText.ExerciseName(exercise, State.Training)</strong>
+                    @if (ShowTargets)
+                    {
+                        ExercisePlan plan = TrainingProgression.Resolve(exercise, State.Training.ProgressFor(exercise.Key));
+                        <div class="muted">@(SportAppState.NeedsStartingWeight(exercise) ? "Укажите стартовый вес в пуле" : TrainingTargetText.Plan(Adaptation.Apply(plan, State.Profile.AdaptationWeek)))</div>
+                    }
+                    <div class="actions">
+                        <button class="small" disabled="@(index == 0)" @onclick="() => MoveAsync(index, -1)" aria-label="Выше">↑</button>
+                        <button class="small" disabled="@(index == Keys.Count - 1)" @onclick="() => MoveAsync(index, 1)" aria-label="Ниже">↓</button>
+                        <button class="small" @onclick="() => RemoveAsync(index)">Убрать</button>
+                    </div>
+                </li>
+            }
+        }
+    </ol>
+}
+
+<div class="actions">
+    <label>Добавить из пула
+        <select @bind="_key">
+            <option value="">Выберите упражнение</option>
+            @foreach (PoolExercise item in State.Training.Exercises.Where(e => !Keys.Contains(e.Key)).OrderBy(e => e.Name))
+            {
+                <option value="@item.Key">@TrainingTargetText.ExerciseName(item, State.Training)</option>
+            }
+        </select>
+    </label>
+    <button class="small" disabled="@(string.IsNullOrEmpty(_key))" @onclick="AddAsync">Добавить</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public List<string> Keys { get; set; } = new();
+    [Parameter] public EventCallback<List<string>> KeysChanged { get; set; }
+    [Parameter] public bool ShowTargets { get; set; }
+
+    private string _key = "";
+
+    private async Task AddAsync()
+    {
+        if (!string.IsNullOrEmpty(_key) && !Keys.Contains(_key))
+        {
+            List<string> next = [.. Keys, _key];
+            _key = "";
+            await KeysChanged.InvokeAsync(next);
+        }
+    }
+
+    private async Task RemoveAsync(int index)
+    {
+        List<string> next = new(Keys);
+        next.RemoveAt(index);
+        await KeysChanged.InvokeAsync(next);
+    }
+
+    private async Task MoveAsync(int index, int offset)
+    {
+        List<string> next = new(Keys);
+        (next[index], next[index + offset]) = (next[index + offset], next[index]);
+        await KeysChanged.InvokeAsync(next);
+    }
+}

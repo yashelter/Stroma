@@ -21,6 +21,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Stroma.Core\Stroma.Core.csproj" />
+    <Compile Include="..\Stroma.App\Services\SportAppState.cs" Link="App\SportAppState.cs" />
+    <Compile Include="..\Stroma.App\Services\IPlatformBridge.cs" Link="App\IPlatformBridge.cs" />
+    <Compile Include="..\Stroma.App\Services\IRestTimerService.cs" Link="App\IRestTimerService.cs" />
   </ItemGroup>
 
 </Project>

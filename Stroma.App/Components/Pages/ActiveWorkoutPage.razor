@@ -16,7 +16,7 @@
         <button class="quiet small" @onclick='() => { State.Section = "Сегодня"; State.Notify(); }'>← Свернуть</button>
         <div style="text-align:center;">
             <strong>@workout.Plan.Name</strong>
-            <div class="muted" style="font-size:.75rem;">@((int)elapsed.TotalMinutes):@(elapsed.Seconds.ToString("00")) · Цикл @workout.CycleNumber</div>
+            <div class="muted" style="font-size:.75rem;">@((int)elapsed.TotalMinutes):@(elapsed.Seconds.ToString("00"))</div>
         </div>
         <button class="primary small" @onclick="FinishAsync">Завершить</button>
     </div>
@@ -51,7 +51,7 @@
                      @onclick="() => _expandedExerciseId = open ? null : ex.Id">
                     <div>
                         <strong>@(idx + 1). @ex.Name</strong>
-                        <div class="muted" style="font-size:.8rem;">@done / @ex.Sets подх. · @ex.Weight @State.Profile.Units</div>
+                        <div class="muted" style="font-size:.8rem;">@done / @ex.Sets подх. · @TrainingTargetText.Plan(ex.ProgressRevision.HasValue ? ex : ex with { LoadUnit = State.Profile.Units })</div>
                     </div>
                     <span class="badge @(done >= ex.Sets ? "ok" : "")">@(open ? "Свернуть" : "Открыть")</span>
                 </div>
@@ -59,7 +59,7 @@
                 @if (open)
                 {
                     <hr style="border:0;border-top:1px solid var(--line);margin:.75rem 0;" />
-                    <ExerciseCard Exercise="ex" OnSetSaved="() => HandleSetSaved(idx)" />
+                    <ExerciseCard @key="ex.Id" Exercise="ex" OnSetSaved="() => HandleSetSaved(idx)" />
                 }
             </div>
         }
@@ -71,7 +71,7 @@
 
         <div class="panel">
             <p class="eyebrow" style="margin-bottom:.4rem;">УПРАЖНЕНИЕ @(_index + 1) ИЗ @exercises.Count</p>
-            <ExerciseCard Exercise="current" OnSetSaved="() => HandleSetSaved(_index)" />
+            <ExerciseCard @key="current.Id" Exercise="current" OnSetSaved="() => HandleSetSaved(_index)" />
 
             <div class="actions" style="margin-top:.85rem;">
                 <button style="flex:1;" disabled="@(_index == 0)" @onclick="() => _index--">← Предыдущее</button>

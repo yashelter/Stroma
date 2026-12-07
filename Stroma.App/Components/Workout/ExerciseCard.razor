@@ -20,9 +20,12 @@
             </p>
             <h2 style="margin:.2rem 0;">@Exercise.Name</h2>
             <p class="muted" style="margin:0;">
-                Подход @(workingCount + 1) из @Exercise.Sets · @Exercise.MinReps–@Exercise.MaxReps повт.
-                @if (Exercise.TargetRir.HasValue) { <span> · RIR @Exercise.TargetRir</span> }
+                Подход @(workingCount + 1) из @Exercise.Sets
                 · отдых @Exercise.RestSeconds с
+                @if (Exercise.ExerciseCycle.HasValue)
+                {
+                    <span> · цикл @Exercise.ExerciseCycle, ступень @Exercise.ExerciseStage</span>
+                }
             </p>
         </div>
         @if (isSkipped)
@@ -54,7 +57,7 @@
 
     <div class="sliders">
         <div class="slider-row">
-            <span class="slider-label">Вес, @State.Profile.Units</span>
+            <span class="slider-label">Вес, @TrainingTargetText.Unit(LoadUnit)</span>
             <button type="button" class="btn-minus" aria-label="Уменьшить вес" @onclick="() => _weight = Math.Max(0, _weight - step)">−</button>
             <input type="range" min="0" max="@maxSliderWeight" step="@step" @bind="_weight" @bind:event="oninput" />
             <button type="button" class="btn-plus" aria-label="Увеличить вес" @onclick="() => _weight += step">+</button>
@@ -64,18 +67,11 @@
         <div class="slider-row">
             <span class="slider-label">Повторения</span>
             <button type="button" class="btn-minus" aria-label="Уменьшить повторения" @onclick="() => _reps = Math.Max(0, _reps - 1)">−</button>
-            <input type="range" min="0" max="50" step="1" @bind="_reps" @bind:event="oninput" />
-            <button type="button" class="btn-plus" aria-label="Увеличить повторения" @onclick="() => _reps = Math.Min(50, _reps + 1)">+</button>
+            <input type="range" min="0" max="@Math.Max(50, Math.Max(Exercise.MaxReps, _reps))" step="1" @bind="_reps" @bind:event="oninput" />
+            <button type="button" class="btn-plus" aria-label="Увеличить повторения" @onclick="() => _reps++">+</button>
             <input type="number" min="0" step="1" @bind="_reps" />
         </div>
 
-        <div class="slider-row">
-            <span class="slider-label">RIR @(_rir?.ToString() ?? "—")</span>
-            <button type="button" class="btn-minus" aria-label="Уменьшить RIR" @onclick="() => _rir = Math.Max(0, (_rir ?? 1) - 1)">−</button>
-            <input type="range" min="0" max="10" step="1" value="@(_rir ?? 0)" @oninput="OnRirSlider" />
-            <button type="button" class="btn-plus" aria-label="Увеличить RIR" @onclick="() => _rir = Math.Min(10, (_rir ?? 0) + 1)">+</button>
-            <input type="number" min="0" max="10" step="1" @bind="_rir" placeholder="—" />
-        </div>
     </div>
 
     @if (Exercise.ProgressionMode == "duration")
@@ -100,7 +96,7 @@
     </div>
 
     <div class="actions">
-        <button class="primary wide" @onclick="CompleteSetAsync">
+        <button class="primary wide" disabled="@(isSkipped || _savingSet)" @onclick="CompleteSetAsync">
             @(_editingSetId.HasValue ? "Сохранить изменения подхода" : "Завершить подход")
         </button>
     </div>
@@ -110,22 +106,35 @@
         {
             <button class="small" @onclick="CopyLastSet">Повторить прошлый подход</button>
         }
-        <button class="small" @onclick="() => _showReplace = !_showReplace">Заменить</button>
-        <button class="small" @onclick="() => State.SkipOrReplaceExerciseAsync(Exercise.Id, true)">Пропустить</button>
+        @if (exSets.Count == 0)
+        {
+            <button class="small" @onclick="() => _showReplace = !_showReplace">Заменить</button>
+        }
+        <button class="small" @onclick="() => State.SkipOrReplaceExerciseAsync(Exercise.Id)">Пропустить</button>
         @if (_editingSetId.HasValue)
         {
             <button class="small quiet" @onclick="CancelEdit">Отмена правки</button>
         }
     </div>
 
-    @if (_showReplace)
+    @if (_showReplace && exSets.Count == 0)
     {
         <div class="panel" style="margin:.5rem 0;padding:.8rem;">
-            <label>Новое название упражнения
-                <input style="width:100%;" @bind="_replaceName" placeholder="Например: Жим гантелей лёжа" />
+            <label>Выберите замену из пула
+                <select @bind="_replaceKey">
+                    <option value="">Выберите упражнение</option>
+                    @foreach (PoolExercise item in ReplacementOptions())
+                    {
+                        <option value="@item.Key">@TrainingTargetText.ExerciseName(item, State.Training)</option>
+                    }
+                </select>
             </label>
+            @if (_replaceError)
+            {
+                <p role="alert">Упражнение недоступно для замены.</p>
+            }
             <div class="actions">
-                <button class="primary small" @onclick="ReplaceAsync">Применить замену</button>
+                <button class="primary small" disabled="@string.IsNullOrEmpty(_replaceKey)" @onclick="ReplaceAsync">Применить замену</button>
                 <button class="small quiet" @onclick="() => _showReplace = false">Отмена</button>
             </div>
         </div>
@@ -145,8 +154,7 @@
                         @if (s.Pain) { <span class="badge warn" style="margin-left:.3rem;">боль</span> }
                         @if (s.TechniqueIssue) { <span class="badge warn" style="margin-left:.3rem;">техника</span> }
                         <span style="margin-left:.4rem;">
-                            @s.Weight @State.Profile.Units × @s.Reps
-                            @if (s.Rir.HasValue) { <span> · RIR @s.Rir</span> }
+                            @s.Weight @TrainingTargetText.Unit(LoadUnit) × @s.Reps
                             @if (s.DurationSeconds.HasValue) { <span> · @s.DurationSeconds с</span> }
                             @if (s.Distance.HasValue) { <span> · @s.Distance м</span> }
                         </span>
@@ -169,11 +177,14 @@
     private Guid? _editingSetId;
     private decimal _weight;
     private int _reps;
-    private int? _rir;
     private int? _durationSeconds;
     private decimal? _distance;
     private bool _warmup, _pain, _technique, _showReplace;
-    private string _replaceName = "";
+    private string _replaceKey = "";
+    private bool _replaceError;
+    private bool _savingSet;
+
+    private string LoadUnit => Exercise.ProgressRevision.HasValue ? Exercise.LoadUnit : State.Profile.Units;
 
     protected override void OnParametersSet()
     {
@@ -181,6 +192,8 @@
         {
             _lastExerciseId = Exercise.Id;
             _editingSetId = null;
+            _showReplace = _replaceError = false;
+            _replaceKey = "";
             ResetToDefaults();
         }
     }
@@ -190,15 +203,9 @@
         SetInput? last = State.ActiveWorkout?.Sets.LastOrDefault(s => s.ExerciseId == Exercise.Id && !s.Warmup);
         _weight = last?.Weight ?? Exercise.Weight;
         _reps = last?.Reps ?? Exercise.MinReps;
-        _rir = last?.Rir ?? Exercise.TargetRir;
         _durationSeconds = Exercise.TargetDurationSeconds;
         _distance = Exercise.TargetDistance;
         _warmup = _pain = _technique = false;
-    }
-
-    private void OnRirSlider(ChangeEventArgs e)
-    {
-        if (int.TryParse(e.Value?.ToString(), out int val)) { _rir = val; }
     }
 
     private void CopyLastSet()
@@ -207,7 +214,6 @@
         if (last == null) { return; }
         _weight = last.Weight;
         _reps = last.Reps;
-        _rir = last.Rir;
         _durationSeconds = last.DurationSeconds;
         _distance = last.Distance;
     }
@@ -217,7 +223,6 @@
         _editingSetId = set.Id;
         _weight = set.Weight;
         _reps = set.Reps;
-        _rir = set.Rir;
         _warmup = set.Warmup;
         _pain = set.Pain;
         _technique = set.TechniqueIssue;
@@ -233,77 +238,108 @@
 
     private async Task CompleteSetAsync()
     {
-        if (_weight < 0 || _reps < 0) { return; }
-
-        if (_editingSetId.HasValue)
+        if (_savingSet || _weight < 0 || _reps < 0)
         {
-            SetInput? existing = State.ActiveWorkout!.Sets.FirstOrDefault(s => s.Id == _editingSetId.Value);
-            if (existing != null)
-            {
-                await State.UpdateSetInWorkoutAsync(State.ActiveWorkout.Id, existing with
-                {
-                    Weight = _weight,
-                    Reps = _reps,
-                    Rir = _rir,
-                    Warmup = _warmup,
-                    Pain = _pain,
-                    TechniqueIssue = _technique,
-                    DurationSeconds = _durationSeconds,
-                    Distance = _distance
-                });
-            }
-            _editingSetId = null;
-            ResetToDefaults();
             return;
         }
 
-        SetInput newSet = new(
-            Guid.NewGuid(),
-            Exercise.Id,
-            _weight,
-            _reps,
-            _rir,
-            _warmup,
-            _pain,
-            _technique,
-            DurationSeconds: _durationSeconds,
-            Distance: _distance);
-
-        await State.SaveSetAsync(newSet);
-
-        if (!_warmup && Exercise.RestSeconds > 0)
+        _savingSet = true;
+        try
         {
-            Timer.Start(Exercise.RestSeconds);
-        }
+            if (_editingSetId.HasValue)
+            {
+                SetInput? existing = State.ActiveWorkout!.Sets.FirstOrDefault(s => s.Id == _editingSetId.Value);
+                if (existing != null)
+                {
+                    await State.UpdateSetInWorkoutAsync(State.ActiveWorkout.Id, existing with
+                    {
+                        Weight = _weight,
+                        Reps = _reps,
+                        Warmup = _warmup,
+                        Pain = _pain,
+                        TechniqueIssue = _technique,
+                        DurationSeconds = _durationSeconds,
+                        Distance = _distance
+                    });
+                }
+                _editingSetId = null;
+                ResetToDefaults();
+                return;
+            }
 
-        _warmup = _pain = _technique = false;
-        await OnSetSaved.InvokeAsync();
+            SetInput newSet = new(
+                Guid.NewGuid(),
+                Exercise.Id,
+                _weight,
+                _reps,
+                _warmup,
+                _pain,
+                _technique,
+                DurationSeconds: _durationSeconds,
+                Distance: _distance);
+
+            if (!await State.SaveSetAsync(newSet))
+            {
+                return;
+            }
+
+            if (!_warmup && Exercise.RestSeconds > 0)
+            {
+                Timer.Start(Exercise.RestSeconds);
+            }
+
+            _warmup = _pain = _technique = false;
+            await OnSetSaved.InvokeAsync();
+        }
+        finally
+        {
+            _savingSet = false;
+        }
+    }
+
+    private IReadOnlyList<PoolExercise> ReplacementOptions()
+    {
+        WorkoutDocument workout = State.ActiveWorkout!;
+        HashSet<string> selected = workout.Plan.Exercises.Select(e => TrainingMigration.HistoryKey(workout, e, State.Training.LegacyKeys)).ToHashSet();
+        return State.Training.Exercises.Where(e => !selected.Contains(e.Key) && !SportAppState.NeedsStartingWeight(e))
+            .OrderBy(e => e.Name).ToList();
     }
 
     private async Task ReplaceAsync()
     {
-        if (string.IsNullOrWhiteSpace(_replaceName)) { return; }
-        await State.SkipOrReplaceExerciseAsync(Exercise.Id, false, _replaceName);
-        _showReplace = false;
-        _replaceName = "";
+        _replaceError = !await State.SkipOrReplaceExerciseAsync(Exercise.Id, _replaceKey);
+        if (!_replaceError)
+        {
+            _showReplace = false;
+            _replaceKey = "";
+        }
     }
 
-    private string PlannedValueText => Exercise.ProgressionMode switch
-    {
-        "duration" => $"{Exercise.TargetDurationSeconds ?? 30} с",
-        "distance" => $"{Exercise.TargetDistance ?? 100} м",
-        _ => $"{Exercise.Weight} {State.Profile.Units} · {Exercise.MinReps}–{Exercise.MaxReps}"
-    };
+    private string PlannedValueText => TrainingTargetText.Plan(Exercise with { LoadUnit = LoadUnit });
 
     private string PreviousSetText(int setIndex)
     {
-        WorkoutDocument? prev = State.History
-            .Where(w => w.CompletedAt != null && w.Sets.Count(s => s.ExerciseId == Exercise.Id && !s.Warmup) > setIndex)
-            .OrderByDescending(w => w.CompletedAt)
-            .FirstOrDefault();
-
-        SetInput? s = prev?.Sets.Where(x => x.ExerciseId == Exercise.Id && !x.Warmup).Skip(setIndex).FirstOrDefault();
-        if (s == null) { return "Нет данных"; }
-        return $"{prev!.StartedAt.ToLocalTime():dd.MM} · {s.Weight} {State.Profile.Units} × {s.Reps}";
+        WorkoutDocument active = State.ActiveWorkout!;
+        string key = TrainingMigration.HistoryKey(active, Exercise, State.Training.LegacyKeys);
+        (WorkoutDocument Workout, ExercisePlan Plan)? attempt = TrainingProgression.FindPreviousAttempt(
+            State.History, key, active with { CompletedAt = active.StartedAt }, State.Training.LegacyKeys);
+        if (attempt is not { } previous)
+        {
+            return "Нет данных";
+        }
+        SetInput? set = previous.Workout.Sets.Where(s => s.ExerciseId == previous.Plan.Id && !s.Warmup)
+            .Skip(setIndex).FirstOrDefault();
+        if (set == null)
+        {
+            return "Нет данных";
+        }
+        string loadUnit = previous.Plan.ProgressRevision.HasValue ? previous.Plan.LoadUnit : State.Profile.Units;
+        string result = previous.Plan.ProgressionMode switch
+        {
+            TrainingProgression.DURATION => $"{set.DurationSeconds} с",
+            TrainingProgression.DISTANCE => $"{set.Distance} м",
+            _ => $"{TrainingTargetText.Weight(set.Weight, loadUnit)} × {set.Reps}"
+        };
+        return $"{previous.Workout.StartedAt.ToLocalTime():dd.MM} · {result}";
     }
 }

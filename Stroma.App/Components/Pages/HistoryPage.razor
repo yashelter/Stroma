@@ -8,9 +8,8 @@
     <div class="panel">
         <h2>Редактирование подхода</h2>
         <div class="form-grid">
-            <label>Вес, @State.Profile.Units <input type="number" min="0" step="0.5" @bind="_editWeight" /></label>
+            <label>Вес, @TrainingTargetText.Unit(_editUnit) <input type="number" min="0" step="0.5" @bind="_editWeight" /></label>
             <label>Повторения <input type="number" min="0" @bind="_editReps" /></label>
-            <label>RIR <input type="number" min="0" max="10" @bind="_editRir" /></label>
             <label>Длительность, с <input type="number" min="0" @bind="_editDuration" /></label>
             <label>Дистанция, м <input type="number" min="0" @bind="_editDistance" /></label>
         </div>
@@ -40,19 +39,21 @@ else
                 <div>
                     <h2 style="margin:0;">@workout.Plan.Name</h2>
                     <p class="muted" style="margin:.15rem 0;">
-                        @workout.StartedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm") · Цикл @workout.CycleNumber · @workout.Sets.Count(s => !s.Warmup) раб. подходов
+                        @workout.StartedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm") · @workout.Sets.Count(s => !s.Warmup) раб. подходов
                     </p>
                 </div>
-                <span class="badge">@workout.Sets.Where(s => !s.Warmup).Sum(s => s.Weight * s.Reps).ToString("0.#") @State.Profile.Units</span>
+                <button class="small" @onclick="() => State.OpenWorkoutSummary(workout)">Итоги</button>
+                <span class="badge">@ProgressAnalytics.WorkingVolume(workout, State.Profile.Units).ToString("0.#") @State.Profile.Units</span>
             </div>
 
             @foreach (SetInput set in workout.Sets)
             {
-                string exName = workout.Plan.Exercises.FirstOrDefault(e => e.Id == set.ExerciseId)?.Name ?? "Упражнение";
+                ExercisePlan? plan = workout.Plan.Exercises.Find(e => e.Id == set.ExerciseId);
+                string exName = plan?.Name ?? "Упражнение";
+                string unit = plan?.ProgressRevision.HasValue == true ? plan.LoadUnit : State.Profile.Units;
                 <div class="list-row" style="padding:.45rem 0;">
                     <div>
-                        <strong>@exName</strong>: @set.Weight @State.Profile.Units × @set.Reps
-                        @if (set.Rir.HasValue) { <span> · RIR @set.Rir</span> }
+                        <strong>@exName</strong>: @TrainingTargetText.Weight(set.Weight, unit) × @set.Reps
                         @if (set.Warmup) { <span class="badge">разм.</span> }
                         @if (set.DurationSeconds.HasValue) { <span> · @set.DurationSeconds с</span> }
                         @if (set.Distance.HasValue) { <span> · @set.Distance м</span> }
@@ -72,16 +73,18 @@ else
     private SetInput? _editingSet;
     private decimal _editWeight;
     private int _editReps;
-    private int? _editRir, _editDuration;
+    private string _editUnit = "";
+    private int? _editDuration;
     private decimal? _editDistance;
 
     private void BeginEdit(WorkoutDocument workout, SetInput set)
     {
         _editingWorkout = workout;
         _editingSet = set;
+        ExercisePlan? plan = workout.Plan.Exercises.Find(e => e.Id == set.ExerciseId);
+        _editUnit = plan?.ProgressRevision.HasValue == true ? plan.LoadUnit : State.Profile.Units;
         _editWeight = set.Weight;
         _editReps = set.Reps;
-        _editRir = set.Rir;
         _editDuration = set.DurationSeconds;
         _editDistance = set.Distance;
     }
@@ -99,7 +102,6 @@ else
         {
             Weight = _editWeight,
             Reps = _editReps,
-            Rir = _editRir,
             DurationSeconds = _editDuration,
             Distance = _editDistance
         });

@@ -1,0 +1,128 @@
+namespace Stroma.Core;
+
+public static class TrainingMigration
+{
+    public static TrainingLibrary FromProgram(ProgramDocument? program, string massUnit = "kg")
+    {
+        Dictionary<string, PoolExercise> exercises = new();
+        Dictionary<string, List<string>> groups = new();
+        Dictionary<Guid, string> primaryKeys = new();
+        Dictionary<string, string> alternateKeys = new();
+        Dictionary<(string Key, string Name), string> alternates = new();
+        List<WorkoutTemplate> workouts = new();
+        if (program == null)
+        {
+            return TrainingLibrary.Empty;
+        }
+
+        HashSet<string> reserved = program.Workouts.SelectMany(w => w.Exercises).Select(LegacyKey).ToHashSet();
+        foreach (WorkoutPlan workout in program.Workouts)
+        {
+            List<string> keys = new();
+            foreach (ExercisePlan exercise in workout.Exercises)
+            {
+                string baseKey = LegacyKey(exercise);
+                PoolExercise item = Convert(exercise, baseKey, massUnit);
+                if (!groups.TryGetValue(baseKey, out List<string>? variants))
+                {
+                    variants = new();
+                    groups.Add(baseKey, variants);
+                }
+                string? key = variants.Find(candidate => SameLegacyLoad(exercises[candidate], item with { Key = candidate }));
+                if (key == null)
+                {
+                    key = variants.Count == 0 ? baseKey : AllocateKey($"{baseKey}:{exercise.Id:N}", reserved);
+                    variants.Add(key);
+                    exercises.Add(key, item with { Key = key });
+                }
+                else if (exercises[key].StartWeight == 0 && item.StartWeight > 0)
+                {
+                    exercises[key] = item with { Key = key };
+                }
+                keys.Add(key);
+                primaryKeys[exercise.Id] = key;
+                if (!string.IsNullOrWhiteSpace(exercise.AlternateWithName))
+                {
+                    string alternate = exercise.AlternateWithName.Trim();
+                    string normalizedName = alternate.ToLowerInvariant();
+                    if (!alternates.TryGetValue((key, normalizedName), out string? alternateKey))
+                    {
+                        alternateKey = AllocateKey(AlternateKey(key, alternate), reserved);
+                        alternates.Add((key, normalizedName), alternateKey);
+                        exercises.Add(alternateKey, item with { Key = alternateKey, Name = alternate, StartWeight = 0 });
+                    }
+                    alternateKeys[AlternateSlot(exercise.Id, alternate)] = alternateKey;
+                }
+            }
+            if (keys.Count > 0)
+            {
+                workouts.Add(new WorkoutTemplate(workout.Id, workout.Name, keys.Distinct().ToList(), workout.Notes));
+            }
+        }
+        return new TrainingLibrary(exercises.Values.ToList(), workouts, new(), LegacyKeys: new(primaryKeys, alternateKeys));
+    }
+
+    public static string HistoryKey(WorkoutDocument workout, ExercisePlan exercise, LegacyExerciseKeys? legacyKeys = null)
+    {
+        if (exercise.ProgressRevision.HasValue)
+        {
+            return CycleEngine.NormalizeKey(exercise);
+        }
+        if (workout.ReplacedExercises?.TryGetValue(exercise.Id, out string? replacement) == true)
+        {
+            return replacement.Trim().ToLowerInvariant();
+        }
+        string key = legacyKeys?.Primary.GetValueOrDefault(exercise.Id) ?? LegacyKey(exercise);
+        return string.Equals(exercise.Name, exercise.AlternateWithName, StringComparison.OrdinalIgnoreCase)
+            ? legacyKeys?.Alternates.GetValueOrDefault(AlternateSlot(exercise.Id, exercise.Name)) ?? AlternateKey(key, exercise.Name)
+            : key;
+    }
+
+    private static string LegacyKey(ExercisePlan exercise)
+    {
+        string key = CycleEngine.NormalizeKey(exercise);
+        return exercise.UseSharedWeight ? key : $"{key}:{exercise.Id:N}";
+    }
+
+    private static string AlternateKey(string key, string name) => $"{key}:{name.Trim().ToLowerInvariant()}";
+
+    private static string AlternateSlot(Guid id, string name) => $"{id:N}:{name.Trim().ToLowerInvariant()}";
+
+    private static string AllocateKey(string preferred, HashSet<string> reserved)
+    {
+        string key = preferred;
+        int suffix = 2;
+        while (!reserved.Add(key))
+        {
+            key = $"{preferred}:{suffix++}";
+        }
+        return key;
+    }
+
+    private static bool SameLegacyLoad(PoolExercise left, PoolExercise right) =>
+        (left.StartWeight == 0 || right.StartWeight == 0 || left.StartWeight == right.StartWeight) &&
+        TrainingImport.SameSettings(left with { StartWeight = right.StartWeight }, right);
+
+    private static PoolExercise Convert(ExercisePlan exercise, string key, string massUnit)
+    {
+        string mode = exercise.ProgressionMode switch
+        {
+            TrainingProgression.DURATION or TrainingProgression.DISTANCE => exercise.ProgressionMode,
+            TrainingProgression.MANUAL or "reps" or "sets" => TrainingProgression.MANUAL,
+            _ when exercise.LoadUnit == "bodyweight" => TrainingProgression.MANUAL,
+            _ => TrainingProgression.CYCLE
+        };
+        List<int> reps = new();
+        int min = Math.Max(1, exercise.MinReps);
+        for (int target = Math.Max(min, exercise.MaxReps); target > min; target -= 2)
+        {
+            reps.Add(target);
+        }
+        reps.Add(min);
+        string unit = exercise.LoadUnit is "time" or "bodyweight" ? exercise.LoadUnit : massUnit;
+        return new PoolExercise(key, exercise.Name, exercise.Sets, exercise.Weight, exercise.Step,
+            mode == TrainingProgression.CYCLE ? reps : [min], exercise.RestSeconds, unit,
+            mode, exercise.TargetDurationSeconds, exercise.DurationStep, exercise.TargetDistance,
+            exercise.DistanceStep, exercise.PerDumbbell, exercise.Notes);
+    }
+}

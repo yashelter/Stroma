@@ -10,6 +10,8 @@ public interface ISportRepository
     Task<IReadOnlyList<ProgramDocument>> GetProgramsAsync(CancellationToken ct = default);
     Task<ProgramDocument?> GetActiveProgramAsync(CancellationToken ct = default);
     Task SaveProgramAsync(ProgramDocument program, bool setActive = true, CancellationToken ct = default);
+    Task<TrainingLibrary> GetTrainingLibraryAsync(CancellationToken ct = default);
+    Task<bool> TrySaveTrainingLibraryAsync(TrainingLibrary library, CancellationToken ct = default);
 
     Task<WorkoutDocument?> GetActiveWorkoutAsync(CancellationToken ct = default);
     Task<WorkoutDocument?> GetWorkoutByIdAsync(Guid id, CancellationToken ct = default);

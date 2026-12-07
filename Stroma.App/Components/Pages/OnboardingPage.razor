@@ -47,10 +47,10 @@
         <label>Неделя адаптации
             <select @bind="_adaptationWeek">
                 <option value="">Выключена</option>
-                <option value="1">1 · 1 подход, RIR 4–5</option>
-                <option value="2">2 · до 2 подходов, RIR 3–4</option>
-                <option value="3">3 · до 2 подходов, RIR 2–3</option>
-                <option value="4">4 · по программе, RIR 2–3</option>
+                <option value="1">1 · 1 подход</option>
+                <option value="2">2 · до 2 подходов</option>
+                <option value="3">3 · до 2 подходов</option>
+                <option value="4">4 · по программе</option>
             </select>
         </label>
         <label>Оборудование <input @bind="_equipment" placeholder="Зал / гантели / дом" /></label>
@@ -62,8 +62,8 @@
 </div>
 
 <div class="actions">
-    <button class="primary" @onclick="FinishWithStarterAsync">Начать с программой SPORT</button>
-    <button @onclick="SkipToProgramAsync">Настроить программу вручную / через ИИ</button>
+    <button class="primary" @onclick="FinishWithStarterAsync">Начать с шаблонами SPORT</button>
+    <button @onclick="SkipToProgramAsync">Настроить пул или импортировать упражнения</button>
 </div>
 
 @code {
@@ -107,7 +107,7 @@
     private async Task SkipToProgramAsync()
     {
         await SaveBaseProfileAsync();
-        State.Section = "Программа";
+        State.Section = "Упражнения";
         State.Notify();
     }
 }

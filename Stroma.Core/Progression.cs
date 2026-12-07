@@ -22,7 +22,7 @@ public static class Progression
         {
             return new(plan.Weight, "Ручной режим: выберите следующую нагрузку самостоятельно.");
         }
-        if (working.Count < plan.Sets || working.Any(s => !s.Rir.HasValue))
+        if (working.Count < plan.Sets)
         {
             return new(plan.Weight, "Недостаточно данных для повышения.");
         }
@@ -45,7 +45,7 @@ public static class Progression
         if (plan.ProgressionMode == "wave")
         {
             if (plan.WaveBaseWeight is not > 0 || plan.WavePercentages == null || plan.WavePercentages.Count == 0 || plan.WaveIndex < 0 || plan.WaveIndex >= plan.WavePercentages.Count || plan.WavePercentages.Any(value => value <= 0) || plan.Step <= 0) { return new(plan.Weight, "Проверьте параметры волнообразной прогрессии.", true); }
-            if (working.Any(s => s.Reps < plan.MinReps || s.Rir < (plan.TargetRir ?? 0))) { return new(plan.Weight, "Оставляем фазу волны: условия пока не выполнены."); }
+            if (working.Any(s => s.Reps < plan.MinReps)) { return new(plan.Weight, "Оставляем фазу волны: условия пока не выполнены."); }
             int nextIndex = (plan.WaveIndex + 1) % plan.WavePercentages.Count;
             decimal target = Math.Floor(plan.WaveBaseWeight.Value * plan.WavePercentages[nextIndex] / 100 / plan.Step) * plan.Step;
             return new(target, $"Следующий шаг волны: {plan.WavePercentages[nextIndex]}% базового веса с округлением вниз.", WaveIndex: nextIndex);
@@ -53,19 +53,19 @@ public static class Progression
         if (plan.ProgressionMode == "duration")
         {
             if (plan.TargetDurationSeconds is not > 0 || plan.DurationStep <= 0 || working.Any(s => !s.DurationSeconds.HasValue)) { return new(plan.Weight, "Недостаточно данных о длительности."); }
-            if (working.Any(s => s.DurationSeconds < plan.TargetDurationSeconds || s.Rir < (plan.TargetRir ?? 0))) { return new(plan.Weight, "Оставляем длительность: условия повышения пока не выполнены."); }
+            if (working.Any(s => s.DurationSeconds < plan.TargetDurationSeconds)) { return new(plan.Weight, "Оставляем длительность: условия повышения пока не выполнены."); }
             if (plan.TargetDurationSeconds > int.MaxValue - plan.DurationStep) { return new(plan.Weight, "Следующая длительность выходит за допустимый диапазон.", true); }
             return new(plan.Weight, "Увеличиваем длительность на установленный шаг.", DurationSeconds: plan.TargetDurationSeconds + plan.DurationStep);
         }
         if (plan.ProgressionMode == "distance")
         {
             if (plan.TargetDistance is not > 0 || plan.DistanceStep <= 0 || working.Any(s => !s.Distance.HasValue)) { return new(plan.Weight, "Недостаточно данных о дистанции."); }
-            if (working.Any(s => s.Distance < plan.TargetDistance || s.Rir < (plan.TargetRir ?? 0))) { return new(plan.Weight, "Оставляем дистанцию: условия повышения пока не выполнены."); }
+            if (working.Any(s => s.Distance < plan.TargetDistance)) { return new(plan.Weight, "Оставляем дистанцию: условия повышения пока не выполнены."); }
             return new(plan.Weight, "Увеличиваем дистанцию на установленный шаг.", Distance: plan.TargetDistance + plan.DistanceStep);
         }
         if (plan.ProgressionMode is "reps" or "sets")
         {
-            if (working.Any(s => s.Reps < plan.MinReps || s.Rir < (plan.TargetRir ?? 0))) { return new(plan.Weight, "Оставляем параметры: условия повышения пока не выполнены."); }
+            if (working.Any(s => s.Reps < plan.MinReps)) { return new(plan.Weight, "Оставляем параметры: условия повышения пока не выполнены."); }
             if (plan.ProgressionMode == "reps")
             {
                 int next = plan.MinReps < plan.MaxReps ? plan.MinReps + 1 : plan.MinReps;
@@ -77,7 +77,7 @@ public static class Progression
         }
         if (plan.ProgressionMode is "fixed" or "percent")
         {
-            if (working.Any(s => s.Reps < plan.MinReps || s.Rir < (plan.TargetRir ?? 0)))
+            if (working.Any(s => s.Reps < plan.MinReps))
             {
                 return new(plan.Weight, "Оставляем вес: условия повышения пока не выполнены.");
             }
@@ -87,10 +87,10 @@ public static class Progression
             return target > plan.Weight ? new(target, $"Повышение на {plan.ProgressionPercent}% округлено вниз до доступного шага.") : new(plan.Weight, "Процентное повышение меньше доступного шага.");
         }
         if (plan.ProgressionMode != "double") { return new(plan.Weight, "Этот режим требует ручной оценки.", true); }
-        if (working.Any(s => s.Reps < plan.MaxReps || s.Rir < (plan.TargetRir ?? 0)))
+        if (working.Any(s => s.Reps < plan.MaxReps))
         {
             return new(plan.Weight, "Оставляем вес: условия повышения пока не выполнены.");
         }
-        return new(plan.Weight + plan.Step, $"Все подходы достигли {plan.MaxReps} повторений с достаточным RIR.");
+        return new(plan.Weight + plan.Step, $"Все подходы достигли {plan.MaxReps} повторений.");
     }
 }

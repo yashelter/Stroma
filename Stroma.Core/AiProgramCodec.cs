@@ -42,7 +42,7 @@ $@"Я использую тренировочное приложение SPORT. 
   - ""supersetGroup"": string|null (например ""A"" для суперсета)
   - ""sets"": int (> 0), ""minReps"": int (> 0), ""maxReps"": int (>= minReps)
   - ""weight"": decimal (>= 0), ""step"": decimal (> 0)
-  - ""targetRir"": int|null, ""restSeconds"": int (>= 0)
+  - ""restSeconds"": int (>= 0)
   - ""progressionMode"": ""double"" | ""fixed"" | ""percent"" | ""wave"" | ""reps"" | ""sets"" | ""duration"" | ""distance"" | ""manual""
   - ""notes"": string|null
 

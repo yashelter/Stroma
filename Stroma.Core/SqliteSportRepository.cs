@@ -25,6 +25,12 @@ CREATE TABLE IF NOT EXISTS profile (
     document_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS training_library (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    version INTEGER NOT NULL,
+    document_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS programs (
     id TEXT NOT NULL,
     version INTEGER NOT NULL,
@@ -56,7 +62,6 @@ CREATE TABLE IF NOT EXISTS sets (
     canonical_key TEXT NULL,
     weight REAL NOT NULL,
     reps INTEGER NOT NULL,
-    rir INTEGER NULL,
     warmup INTEGER NOT NULL,
     pain INTEGER NOT NULL,
     technique_issue INTEGER NOT NULL,
@@ -125,7 +130,13 @@ CREATE TABLE IF NOT EXISTS custom_exercises (
     {
         await using SqliteConnection conn = CreateConnection();
         await conn.OpenAsync(ct);
+        await SaveProfileAsync(conn, null, profile, ct);
+    }
+
+    private static async Task SaveProfileAsync(SqliteConnection conn, SqliteTransaction? tx, ProfileInput profile, CancellationToken ct)
+    {
         await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = @"
 INSERT INTO profile (id, version, document_json) VALUES (1, @v, @json)
 ON CONFLICT(id) DO UPDATE SET version = excluded.version, document_json = excluded.document_json;";
@@ -173,8 +184,13 @@ ORDER BY p.is_active DESC, p.created_at DESC;";
     {
         await using SqliteConnection conn = CreateConnection();
         await conn.OpenAsync(ct);
-        await using Microsoft.Data.Sqlite.SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+        await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+        await SaveProgramAsync(conn, tx, program, setActive, ct);
+        await tx.CommitAsync(ct);
+    }
 
+    private static async Task SaveProgramAsync(SqliteConnection conn, SqliteTransaction tx, ProgramDocument program, bool setActive, CancellationToken ct)
+    {
         if (setActive)
         {
             await using SqliteCommand deactivate = conn.CreateCommand();
@@ -196,8 +212,46 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
         insert.Parameters.AddWithValue("@created", (program.CreatedAt ?? DateTimeOffset.UtcNow).ToString("O"));
         insert.Parameters.AddWithValue("@json", JsonSerializer.Serialize(program, JsonOptions));
         await insert.ExecuteNonQueryAsync(ct);
+    }
 
-        await tx.CommitAsync(ct);
+    public async Task<TrainingLibrary> GetTrainingLibraryAsync(CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = CreateConnection();
+        await conn.OpenAsync(ct);
+        await using SqliteCommand read = conn.CreateCommand();
+        read.CommandText = "SELECT document_json FROM training_library WHERE id = 1;";
+        if (await read.ExecuteScalarAsync(ct) is string json)
+        {
+            return JsonSerializer.Deserialize<TrainingLibrary>(json, JsonOptions)!;
+        }
+
+        ProfileInput profile = await GetProfileAsync(ct);
+        TrainingLibrary initial = TrainingMigration.FromProgram(await GetActiveProgramAsync(ct), profile.Units);
+        await InsertTrainingLibraryAsync(conn, null, initial, ct);
+        string saved = (string)(await read.ExecuteScalarAsync(ct))!;
+        return JsonSerializer.Deserialize<TrainingLibrary>(saved, JsonOptions)!;
+    }
+
+    public async Task<bool> TrySaveTrainingLibraryAsync(TrainingLibrary library, CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = CreateConnection();
+        await conn.OpenAsync(ct);
+        await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE training_library SET version = @next, document_json = @json WHERE id = 1 AND version = @current;";
+        cmd.Parameters.AddWithValue("@current", library.Version);
+        cmd.Parameters.AddWithValue("@next", library.Version + 1);
+        cmd.Parameters.AddWithValue("@json", JsonSerializer.Serialize(library with { Version = library.Version + 1 }, JsonOptions));
+        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    private static async Task InsertTrainingLibraryAsync(SqliteConnection conn, SqliteTransaction? tx, TrainingLibrary library, CancellationToken ct)
+    {
+        await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO training_library (id, version, document_json) VALUES (1, @version, @json) ON CONFLICT(id) DO NOTHING;";
+        cmd.Parameters.AddWithValue("@version", library.Version);
+        cmd.Parameters.AddWithValue("@json", JsonSerializer.Serialize(library, JsonOptions));
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     public async Task<WorkoutDocument?> GetActiveWorkoutAsync(CancellationToken ct = default)
@@ -242,7 +296,12 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
         await using SqliteConnection conn = CreateConnection();
         await conn.OpenAsync(ct);
         await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+        await SaveWorkoutAsync(conn, tx, workout, ct);
+        await tx.CommitAsync(ct);
+    }
 
+    private static async Task SaveWorkoutAsync(SqliteConnection conn, SqliteTransaction tx, WorkoutDocument workout, CancellationToken ct)
+    {
         await UpsertWorkoutRowAsync(conn, tx, workout, ct);
 
         await using SqliteCommand clearSets = conn.CreateCommand();
@@ -257,8 +316,6 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
             string? key = workout.Plan.Exercises.FirstOrDefault(e => e.Id == s.ExerciseId)?.CanonicalKey;
             await InsertSetRowAsync(conn, tx, workout.Id, s, key, i, ct);
         }
-
-        await tx.CommitAsync(ct);
     }
 
     public async Task UpsertSetAsync(Guid workoutId, SetInput set, string? canonicalKey = null, int orderIndex = 0, CancellationToken ct = default)
@@ -316,7 +373,13 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
     {
         await using SqliteConnection conn = CreateConnection();
         await conn.OpenAsync(ct);
+        await AddMeasurementAsync(conn, null, item, ct);
+    }
+
+    private static async Task AddMeasurementAsync(SqliteConnection conn, SqliteTransaction? tx, MeasurementInput item, CancellationToken ct)
+    {
         await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = @"
 INSERT INTO body_measurements (id, at, weight, waist, document_json)
 VALUES (@id, @at, @w, @waist, @json)
@@ -336,7 +399,13 @@ ON CONFLICT(id) DO UPDATE SET at = excluded.at, weight = excluded.weight, waist 
     {
         await using SqliteConnection conn = CreateConnection();
         await conn.OpenAsync(ct);
+        await AddCardioAsync(conn, null, item, ct);
+    }
+
+    private static async Task AddCardioAsync(SqliteConnection conn, SqliteTransaction? tx, CardioInput item, CancellationToken ct)
+    {
         await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = @"
 INSERT INTO cardio_sessions (id, at, type, minutes, distance, document_json)
 VALUES (@id, @at, @type, @min, @dist, @json)
@@ -357,7 +426,13 @@ ON CONFLICT(id) DO UPDATE SET at = excluded.at, type = excluded.type, minutes = 
     {
         await using SqliteConnection conn = CreateConnection();
         await conn.OpenAsync(ct);
+        await AddNutritionAsync(conn, null, item, ct);
+    }
+
+    private static async Task AddNutritionAsync(SqliteConnection conn, SqliteTransaction? tx, NutritionInput item, CancellationToken ct)
+    {
         await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = @"
 INSERT INTO nutrition_entries (id, at, calories, document_json)
 VALUES (@id, @at, @cal, @json)
@@ -376,7 +451,13 @@ ON CONFLICT(id) DO UPDATE SET at = excluded.at, calories = excluded.calories, do
     {
         await using SqliteConnection conn = CreateConnection();
         await conn.OpenAsync(ct);
+        await SaveCustomExerciseAsync(conn, null, info, ct);
+    }
+
+    private static async Task SaveCustomExerciseAsync(SqliteConnection conn, SqliteTransaction? tx, ExerciseInfo info, CancellationToken ct)
+    {
         await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = @"
 INSERT INTO custom_exercises (name, is_custom, is_favorite, document_json)
 VALUES (@name, @custom, @fav, @json)
@@ -407,33 +488,86 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
         IReadOnlyList<CardioInput> cardio = await GetCardioAsync(ct);
         IReadOnlyList<NutritionInput> nutrition = await GetNutritionAsync(ct);
         IReadOnlyList<ExerciseInfo> custom = await GetCustomExercisesAsync(ct);
-        return new SportBackup(1, DateTimeOffset.UtcNow, profile, programs.ToList(), workouts.ToList(), measurements.ToList(), cardio.ToList(), nutrition.ToList(), custom.ToList());
+        TrainingLibrary training = await GetTrainingLibraryAsync(ct);
+        return new SportBackup(2, DateTimeOffset.UtcNow, profile, programs.ToList(), workouts.ToList(), measurements.ToList(), cardio.ToList(), nutrition.ToList(), custom.ToList(), training);
     }
 
     public async Task ImportBackupAsync(SportBackup backup, CancellationToken ct = default)
     {
-        await DeleteAllDataAsync(ct);
-        if (backup.Profile != null) { await SaveProfileAsync(backup.Profile, ct); }
+        if (backup.SchemaVersion is not (1 or 2) ||
+            backup.Programs == null || backup.Workouts == null || backup.Measurements == null ||
+            backup.Cardio == null || backup.Nutrition == null || backup.CustomExercises == null ||
+            (backup.SchemaVersion == 2 && backup.Training == null))
+        {
+            throw new InvalidDataException("Invalid backup format.");
+        }
+
+        TrainingLibrary training = backup.Training ??
+            TrainingMigration.FromProgram(backup.Programs.FirstOrDefault(), backup.Profile?.Units ?? "kg");
+        if (training.Exercises == null || training.Workouts == null || training.Progress == null ||
+            training.LegacyKeys is { Primary: null } or { Alternates: null })
+        {
+            throw new InvalidDataException("Invalid training library in backup.");
+        }
+        if (backup.Training != null)
+        {
+            ValidateTrainingBackup(training);
+        }
+
+        await using SqliteConnection conn = CreateConnection();
+        await conn.OpenAsync(ct);
+        await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+        await DeleteAllDataAsync(conn, tx, ct);
+        if (backup.Profile != null) { await SaveProfileAsync(conn, tx, backup.Profile, ct); }
         for (int i = 0; i < backup.Programs.Count; i++)
         {
-            await SaveProgramAsync(backup.Programs[i], setActive: i == 0, ct);
+            await SaveProgramAsync(conn, tx, backup.Programs[i], setActive: i == 0, ct);
         }
-        foreach (WorkoutDocument w in backup.Workouts) { await SaveWorkoutAsync(w, ct); }
-        foreach (MeasurementInput m in backup.Measurements) { await AddMeasurementAsync(m, ct); }
-        foreach (CardioInput c in backup.Cardio) { await AddCardioAsync(c, ct); }
-        foreach (NutritionInput n in backup.Nutrition) { await AddNutritionAsync(n, ct); }
-        foreach (ExerciseInfo e in backup.CustomExercises) { await SaveCustomExerciseAsync(e, ct); }
+        foreach (WorkoutDocument w in backup.Workouts) { await SaveWorkoutAsync(conn, tx, w, ct); }
+        foreach (MeasurementInput m in backup.Measurements) { await AddMeasurementAsync(conn, tx, m, ct); }
+        foreach (CardioInput c in backup.Cardio) { await AddCardioAsync(conn, tx, c, ct); }
+        foreach (NutritionInput n in backup.Nutrition) { await AddNutritionAsync(conn, tx, n, ct); }
+        foreach (ExerciseInfo e in backup.CustomExercises) { await SaveCustomExerciseAsync(conn, tx, e, ct); }
+        await InsertTrainingLibraryAsync(conn, tx, training, ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private static void ValidateTrainingBackup(TrainingLibrary training)
+    {
+        Dictionary<string, PoolExercise> exercises = new();
+        if (training.Exercises.Any(e => e == null || string.IsNullOrWhiteSpace(e.Key) || string.IsNullOrWhiteSpace(e.Name) ||
+                e.Mode == TrainingProgression.CYCLE && e.RepsByStage is not { Count: > 0 } || !exercises.TryAdd(e.Key, e)) ||
+            training.Workouts.Any(w => w == null || string.IsNullOrWhiteSpace(w.Name) || w.ExerciseKeys == null ||
+                w.ExerciseKeys.Any(key => key == null || !exercises.ContainsKey(key))))
+        {
+            throw new InvalidDataException("Invalid exercise references in backup.");
+        }
+        foreach ((string key, ExerciseProgress progress) in training.Progress)
+        {
+            if (!exercises.TryGetValue(key, out PoolExercise? exercise) || progress == null || progress.Stage < 0 ||
+                progress.Stage >= (exercise.RepsByStage?.Count is > 0 ? exercise.RepsByStage.Count : 1))
+            {
+                throw new InvalidDataException("Invalid exercise progression in backup.");
+            }
+        }
     }
 
     public async Task DeleteAllDataAsync(CancellationToken ct = default)
     {
         await using SqliteConnection conn = CreateConnection();
         await conn.OpenAsync(ct);
+        await DeleteAllDataAsync(conn, null, ct);
+    }
+
+    private static async Task DeleteAllDataAsync(SqliteConnection conn, SqliteTransaction? tx, CancellationToken ct)
+    {
         await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = @"
 DELETE FROM sets;
 DELETE FROM workouts;
 DELETE FROM programs;
+DELETE FROM training_library;
 DELETE FROM cardio_sessions;
 DELETE FROM body_measurements;
 DELETE FROM nutrition_entries;
@@ -499,12 +633,11 @@ ON CONFLICT(id) DO UPDATE SET
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = @"
-INSERT INTO sets (id, workout_id, exercise_id, canonical_key, weight, reps, rir, warmup, pain, technique_issue, duration_seconds, distance, order_index)
-VALUES (@id, @wid, @eid, @ckey, @w, @reps, @rir, @wu, @pain, @tech, @dur, @dist, @ord)
+INSERT INTO sets (id, workout_id, exercise_id, canonical_key, weight, reps, warmup, pain, technique_issue, duration_seconds, distance, order_index)
+VALUES (@id, @wid, @eid, @ckey, @w, @reps, @wu, @pain, @tech, @dur, @dist, @ord)
 ON CONFLICT(id) DO UPDATE SET
     weight = excluded.weight,
     reps = excluded.reps,
-    rir = excluded.rir,
     warmup = excluded.warmup,
     pain = excluded.pain,
     technique_issue = excluded.technique_issue,
@@ -517,7 +650,6 @@ ON CONFLICT(id) DO UPDATE SET
         cmd.Parameters.AddWithValue("@ckey", (object?)canonicalKey ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@w", s.Weight);
         cmd.Parameters.AddWithValue("@reps", s.Reps);
-        cmd.Parameters.AddWithValue("@rir", (object?)s.Rir ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@wu", s.Warmup ? 1 : 0);
         cmd.Parameters.AddWithValue("@pain", s.Pain ? 1 : 0);
         cmd.Parameters.AddWithValue("@tech", s.TechniqueIssue ? 1 : 0);

@@ -8,7 +8,6 @@ public sealed record ExercisePlan(
     int MaxReps,
     decimal Weight,
     decimal Step,
-    int? TargetRir,
     int RestSeconds,
     bool IncreaseAllowed = true,
     string ProgressionMode = "double",
@@ -29,7 +28,10 @@ public sealed record ExercisePlan(
     string? AlternateWithName = null,
     decimal? ReferenceWeight = null,
     decimal? StartingCoefficient = null,
-    string LoadUnit = "kg"
+    string LoadUnit = "kg",
+    int? ProgressRevision = null,
+    int? ExerciseCycle = null,
+    int? ExerciseStage = null
 );
 
 public sealed record WorkoutPlan(Guid Id, string Name, List<ExercisePlan> Exercises, string? Notes = null, int EstimatedMinutes = 55);
@@ -50,7 +52,6 @@ public sealed record SetInput(
     Guid ExerciseId,
     decimal Weight,
     int Reps,
-    int? Rir,
     bool Warmup,
     bool Pain,
     bool TechniqueIssue,
@@ -181,5 +182,6 @@ public sealed record SportBackup(
     List<MeasurementInput> Measurements,
     List<CardioInput> Cardio,
     List<NutritionInput> Nutrition,
-    List<ExerciseInfo> CustomExercises
+    List<ExerciseInfo> CustomExercises,
+    TrainingLibrary? Training = null
 );
