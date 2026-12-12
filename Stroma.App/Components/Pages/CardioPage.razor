@@ -4,9 +4,14 @@
 <h1>Кардио и плавание</h1>
 
 <div class="panel">
+    @if (_editing != null)
+    {
+        <p>Запись за @_editing.At.LocalDateTime.ToString("dd.MM.yyyy HH:mm") <button @onclick="() => EditAsync(null)">Отмена</button></p>
+    }
+    <p role="alert">@_error</p>
     <div class="form-grid">
         <label>Вид активности
-            <select @bind="_type">
+            <select @ref="_typeField" @bind="_type">
                 <option value="Плавание">Плавание</option>
                 <option value="Бег">Бег</option>
                 <option value="Велотренажёр">Велотренажёр</option>
@@ -17,7 +22,7 @@
             </select>
         </label>
         <label>Продолжительность, мин <input type="number" min="1" @bind="_minutes" /></label>
-        <label>Дистанция, м <input type="number" min="0" @bind="_distance" /></label>
+        <label>Дистанция, м <input type="number" min="0" step="any" @bind="_distance" /></label>
         @if (_type == "Плавание")
         {
             <label>Стиль плавания
@@ -46,7 +51,7 @@
     </label>
 
     <div class="actions">
-        <button class="primary" @onclick="SaveAsync">Сохранить</button>
+        <ActionButton Class="primary" OnClick="SaveAsync">Сохранить</ActionButton>
         <button @onclick='() => { State.Section = "Сегодня"; State.Notify(); }'>Назад</button>
     </div>
 </div>
@@ -65,6 +70,8 @@
                         <div class="muted" style="font-size:.82rem;">@c.At.ToLocalTime().ToString("dd.MM.yyyy") @(c.Comment ?? "")</div>
                     </div>
                     <span>@c.Minutes мин @(c.Distance > 0 ? $"· {c.Distance} м" : "")</span>
+                    <button class="small" @onclick="() => EditAsync(c)">Изменить</button>
+                    <ActionButton Disabled="@(_editing?.Id == c.Id)" Class="small danger" Confirm="Удалить запись?" OnClick="() => State.DeleteCardioAsync(c.Id)">Удалить</ActionButton>
                 </div>
             }
         </div>
@@ -74,6 +81,7 @@
 @code {
     [Parameter] public string InitialType { get; set; } = "Плавание";
     private string _type = "Плавание", _style = "Кроль", _comment = "";
+    private string? _error;
     private int _minutes = 30;
     private decimal? _distance;
     private int? _intervals, _rpe = 6;
@@ -83,18 +91,39 @@
         _type = InitialType;
     }
 
+    private ElementReference _typeField;
+    private CardioInput? _editing;
+
+    private async Task EditAsync(CardioInput? item)
+    {
+        _editing = item;
+        _error = null;
+        _type = item?.Type ?? InitialType;
+        _minutes = item?.Minutes ?? 30;
+        _distance = item?.Distance;
+        _comment = item?.Comment ?? "";
+        _style = item?.Style ?? "Кроль";
+        _intervals = item?.Intervals;
+        _rpe = item == null ? 6 : item.PerceivedIntensity;
+        await _typeField.FocusAsync();
+    }
+
     private async Task SaveAsync()
     {
-        if (_minutes <= 0) { return; }
+        if (_minutes <= 0 || _distance < 0 || (_type == "Плавание" && _intervals <= 0) || _rpe is < 1 or > 10)
+        {
+            _error = "Укажите время больше нуля, неотрицательную дистанцию, положительные интервалы, RPE от 1 до 10.";
+            return;
+        }
         await State.AddCardioAsync(new CardioInput(
-            Guid.NewGuid(),
-            DateTimeOffset.UtcNow,
+            _editing?.Id ?? Guid.NewGuid(),
+            _editing?.At ?? DateTimeOffset.UtcNow,
             _type,
             _minutes,
             _distance,
             string.IsNullOrWhiteSpace(_comment) ? null : _comment.Trim(),
             _type == "Плавание" ? _style : null,
-            _intervals,
+            _type == "Плавание" ? _intervals : null,
             _rpe));
         State.Section = "Сегодня";
         State.Notify();

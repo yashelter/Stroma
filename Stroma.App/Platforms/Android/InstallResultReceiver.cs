@@ -13,6 +13,11 @@ public sealed class InstallResultReceiver : BroadcastReceiver
     {
         if (context == null || intent == null) { return; }
 
+        if (Microsoft.Maui.Controls.Application.Current is not App app)
+        {
+            return;
+        }
+
         PackageInstallStatus status = (PackageInstallStatus)intent.GetIntExtra(PackageInstaller.ExtraStatus, -1);
         if (status == PackageInstallStatus.PendingUserAction)
         {
@@ -24,8 +29,31 @@ public sealed class InstallResultReceiver : BroadcastReceiver
             if (confirm != null)
             {
                 confirm.AddFlags(ActivityFlags.NewTask);
-                context.StartActivity(confirm);
+                try
+                {
+                    context.StartActivity(confirm);
+                    return;
+                }
+                catch (ActivityNotFoundException)
+                {
+                    app.Updates.ReportInstallation("Не удалось открыть системный установщик.");
+                    return;
+                }
             }
         }
+
+        string message = status switch
+        {
+            PackageInstallStatus.Success => "Обновление установлено.",
+            PackageInstallStatus.FailureConflict => "Конфликт пакетов. Проверьте подпись установленной версии.",
+            PackageInstallStatus.FailureStorage => "Недостаточно места для обновления.",
+            PackageInstallStatus.FailureIncompatible => "Обновление несовместимо с устройством.",
+            PackageInstallStatus.FailureAborted => "Установка отменена.",
+            PackageInstallStatus.FailureBlocked => "Установка заблокирована системой.",
+            PackageInstallStatus.FailureInvalid => "Некорректный установочный файл.",
+            _ => "Не удалось установить обновление."
+        };
+        string? details = intent.GetStringExtra(PackageInstaller.ExtraStatusMessage);
+        app.Updates.ReportInstallation(string.IsNullOrWhiteSpace(details) ? message : $"{message} {details}");
     }
 }

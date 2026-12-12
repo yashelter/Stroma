@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace Stroma.Core;
@@ -34,36 +35,37 @@ public static class XlsxExporter
     {
         List<(string Name, List<object?[]> Rows)> sheets = new();
 
-        // 1. Profile
+        string volumeUnit = data.Profile?.Units ?? "kg";
+        string weightField = $"Weight_{volumeUnit}";
+        string volumeField = volumeUnit == "lb" ? "Рабочий объём, фунт." : "Рабочий объём, кг";
         List<object?[]> profileRows = new()
         {
-            new object?[] { "Field", "Value" }
+            new object?[] { "Поле", "Значение" }
         };
         if (data.Profile != null)
         {
             ProfileInput p = data.Profile;
-            profileRows.Add(["Name", p.Name]);
-            profileRows.Add(["Goal", p.Goal]);
-            profileRows.Add(["Age", p.Age]);
-            profileRows.Add(["Height_cm", p.Height]);
-            profileRows.Add(["Weight_kg", p.Weight]);
-            profileRows.Add(["Waist_cm", p.Waist]);
-            profileRows.Add(["Experience", p.Experience]);
-            profileRows.Add(["BreakDuration", p.BreakDuration]);
-            profileRows.Add(["WorkoutsPerWeek", p.WorkoutsPerWeek]);
-            profileRows.Add(["Equipment", p.Equipment]);
-            profileRows.Add(["Limitations", p.Limitations]);
-            profileRows.Add(["Units", p.Units]);
-            profileRows.Add(["AdaptationWeek", p.AdaptationWeek]);
-            profileRows.Add(["TargetCalories", p.TargetCalories]);
-            profileRows.Add(["TargetProtein", p.TargetProtein]);
+            profileRows.Add(["Имя", p.Name]);
+            profileRows.Add(["Цель", p.Goal]);
+            profileRows.Add(["Возраст", p.Age]);
+            profileRows.Add(["Рост, см", p.Height]);
+            profileRows.Add([weightField, ProgressAnalytics.ConvertMass(p.Weight, "kg", volumeUnit)]);
+            profileRows.Add(["Талия, см", p.Waist]);
+            profileRows.Add(["Опыт", p.Experience]);
+            profileRows.Add(["Длительность перерыва", p.BreakDuration]);
+            profileRows.Add(["Тренировок в неделю", p.WorkoutsPerWeek]);
+            profileRows.Add(["Оборудование", p.Equipment]);
+            profileRows.Add(["Ограничения", p.Limitations]);
+            profileRows.Add(["Единицы веса", p.Units]);
+            profileRows.Add(["Неделя адаптации", p.AdaptationWeek]);
+            profileRows.Add(["Цель, ккал", p.TargetCalories]);
+            profileRows.Add(["Цель по белку, г", p.TargetProtein]);
         }
-        sheets.Add(("Profile", profileRows));
+        sheets.Add(("Профиль", profileRows));
 
-        // 2. Program
         List<object?[]> programRows = new()
         {
-            new object?[] { "ProgramId", "ProgramName", "Version", "CycleLength", "CurrentCycle", "DayName", "ExerciseId", "ExerciseName", "CanonicalKey", "UseSharedWeight", "PerDumbbell", "Sets", "MinReps", "MaxReps", "Weight", "Step", "RestSeconds", "ProgressionMode", "AlternateWith" }
+            new object?[] { "ID программы", "Программа", "Версия", "Длина цикла", "Текущий цикл", "День", "ID упражнения", "Упражнение", "Ключ упражнения", "Общий вес", "Вес одной гантели", "Подходы", "Минимум повторений", "Максимум повторений", "Вес", "Шаг веса", "Отдых, с", "Режим прогрессии", "Чередовать с" }
         };
         foreach (ProgramDocument prog in data.Programs)
         {
@@ -87,11 +89,12 @@ public static class XlsxExporter
                 ExercisePlan plan = TrainingProgression.Resolve(exercise, progress);
                 bool isDouble = exercise.Mode == TrainingProgression.DOUBLE;
                 string stageOrRange = isDouble ? $"{plan.MinReps}–{plan.MaxReps}" : string.Join(", ", exercise.RepsByStage ?? []);
-                object? targetReps = isDouble ? $"{plan.MinReps}–{plan.MaxReps}" : plan.MinReps;
-                decimal? cycleStart = isDouble ? null : (progress.CycleStart ?? exercise.StartWeight);
+                bool metric = exercise.Mode is TrainingProgression.DURATION or TrainingProgression.DISTANCE;
+                object? targetReps = metric ? null : isDouble ? $"{plan.MinReps}–{plan.MaxReps}" : plan.MinReps;
+                decimal? cycleStart = metric || isDouble ? null : (progress.CycleStart ?? exercise.StartWeight);
                 exerciseRows.Add([exercise.Key, exercise.Name, exercise.Mode, exercise.LoadUnit, plan.Sets,
-                    stageOrRange, exercise.Step, plan.ExerciseCycle, plan.ExerciseStage,
-                    cycleStart, plan.Weight, targetReps, plan.TargetDurationSeconds, plan.TargetDistance]);
+                    metric ? null : stageOrRange, metric ? null : exercise.Step, plan.ExerciseCycle, plan.ExerciseStage,
+                    cycleStart, metric ? null : plan.Weight, targetReps, plan.TargetDurationSeconds, plan.TargetDistance]);
             }
             List<object?[]> templateRows = new()
             {
@@ -109,13 +112,12 @@ public static class XlsxExporter
         }
         else
         {
-            sheets.Add(("Program", programRows));
+            sheets.Add(("Программа", programRows));
         }
 
-        // 3. Sessions
         List<object?[]> sessionRows = new()
         {
-            new object?[] { "SessionId", "ProgramId", "ProgramVersion", "Цикл прежней программы", "PlanName", "StartedAt", "CompletedAt", "DurationMinutes", "WorkingSets", "TotalVolume", "Notes", "IsDeload", "MesocycleNumber", "MesocycleWeek", "TargetRir" }
+            new object?[] { "ID тренировки", "ID программы", "Версия программы", "Цикл прежней программы", "Шаблон", "Начало", "Завершение", "Длительность, мин", "Рабочие подходы", volumeField, "Заметки", "Разгрузка", "Номер мезоцикла", "Неделя мезоцикла", "Целевой RIR" }
         };
         foreach (WorkoutDocument w in data.Workouts.OrderByDescending(x => x.StartedAt))
         {
@@ -127,12 +129,11 @@ public static class XlsxExporter
                 w.Plan.Name, w.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), w.CompletedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "", mins, workingCount, volume, w.Notes ?? "",
                 w.IsDeload, w.MesocycleNumber, w.MesocycleWeek, w.TargetRir]);
         }
-        sheets.Add(("Sessions", sessionRows));
+        sheets.Add(("Тренировки", sessionRows));
 
-        // 4. Sets
         List<object?[]> setRows = new()
         {
-            new object?[] { "SetId", "SessionId", "Date", "ExerciseId", "ExerciseName", "Weight", "Reps", "Warmup", "Pain", "TechniqueIssue", "DurationSec", "DistanceM", "Ключ упражнения", "Единица нагрузки", "Цикл упражнения", "Ступень упражнения", "RIR" }
+            new object?[] { "ID подхода", "ID тренировки", "Дата", "ID упражнения", "Упражнение", "Вес", "Повторения", "Разминка", "Боль", "Ошибка техники", "Длительность, с", "Дистанция, м", "Ключ упражнения", "Единица нагрузки", "Цикл упражнения", "Ступень упражнения", "RIR" }
         };
         foreach (WorkoutDocument w in data.Workouts.OrderByDescending(x => x.StartedAt))
         {
@@ -146,76 +147,70 @@ public static class XlsxExporter
                     s.DurationSeconds, s.Distance, key, unit, plan?.ExerciseCycle, plan?.ExerciseStage, s.Rir]);
             }
         }
-        sheets.Add(("Sets", setRows));
+        sheets.Add(("Подходы", setRows));
 
-        // 5. Cardio
         List<object?[]> cardioRows = new()
         {
-            new object?[] { "Id", "Date", "Type", "Minutes", "DistanceM", "PaceMinPer100m", "Style", "Intervals", "IntensityRPE", "Comment" }
+            new object?[] { "Id", "Дата", "Тип", "Минуты", "Дистанция, м", "Темп, мин на 100 м", "Стиль", "Интервалы", "Интенсивность RPE", "Комментарий" }
         };
         foreach (CardioInput c in data.Cardio.OrderByDescending(x => x.At))
         {
             decimal? pace = string.Equals(c.Type, "Плавание", StringComparison.OrdinalIgnoreCase) ? ProgressAnalytics.SwimmingPacePer100m(c.Minutes, c.Distance) : null;
             cardioRows.Add([c.Id.ToString(), c.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), c.Type, c.Minutes, c.Distance, pace, c.Style ?? "", c.Intervals, c.PerceivedIntensity, c.Comment ?? ""]);
         }
-        sheets.Add(("Cardio", cardioRows));
+        sheets.Add(("Кардио", cardioRows));
 
-        // 6. Measurements
         List<object?[]> measRows = new()
         {
-            new object?[] { "Id", "Date", "Weight_kg", "Waist_cm", "Chest_cm", "Shoulders_cm", "Arms_cm", "Thigh_cm", "WHtR" }
+            new object?[] { "Id", "Дата", weightField, "Талия, см", "Грудь, см", "Плечи, см", "Руки, см", "Бедро, см", "WHtR" }
         };
         foreach (MeasurementInput m in data.Measurements.OrderByDescending(x => x.At))
         {
             decimal? whtr = ProgressAnalytics.WaistToHeightRatio(m.Waist, data.Profile?.Height);
-            measRows.Add([m.Id.ToString(), m.At.ToLocalTime().ToString("yyyy-MM-dd"), m.Weight, m.Waist, m.Chest, m.Shoulders, m.Arms, m.Thigh, whtr]);
+            measRows.Add([m.Id.ToString(), m.At.ToLocalTime().ToString("yyyy-MM-dd"), ProgressAnalytics.ConvertMass(m.Weight, "kg", volumeUnit), m.Waist, m.Chest, m.Shoulders, m.Arms, m.Thigh, whtr]);
         }
-        sheets.Add(("Measurements", measRows));
+        sheets.Add(("Замеры", measRows));
 
-        // 7. Nutrition
         List<object?[]> nutRows = new()
         {
-            new object?[] { "Id", "Date", "Calories", "Protein_g", "Fat_g", "Carbs_g", "Sleep_h", "Fatigue_0_10", "Wellbeing" }
+            new object?[] { "Id", "Дата", "Калории, ккал", "Белки, г", "Жиры, г", "Углеводы, г", "Сон, ч", "Усталость от 0 до 10", "Самочувствие" }
         };
         foreach (NutritionInput n in data.Nutrition.OrderByDescending(x => x.At))
         {
             nutRows.Add([n.Id.ToString(), n.At.ToLocalTime().ToString("yyyy-MM-dd"), n.Calories, n.Protein, n.Fat, n.Carbohydrates, n.SleepHours, n.Fatigue, n.Wellbeing ?? ""]);
         }
-        sheets.Add(("Nutrition", nutRows));
+        sheets.Add(("Питание", nutRows));
 
-        // 8. Progress
         List<object?[]> progressRows = new()
         {
-            new object?[] { "Metric", "Value" }
+            new object?[] { "Показатель", "Значение" }
         };
-        progressRows.Add(["CompletedWorkouts", data.Workouts.Count(w => w.CompletedAt.HasValue)]);
-        progressRows.Add(["TotalWorkingSets", data.Workouts.SelectMany(w => w.Sets).Count(s => !s.Warmup)]);
-        string volumeUnit = data.Profile?.Units ?? "kg";
-        progressRows.Add([$"TotalWorkingVolume_{volumeUnit}", data.Workouts.Sum(w => ProgressAnalytics.WorkingVolume(w, volumeUnit))]);
-        progressRows.Add(["TotalCardioMinutes", data.Cardio.Sum(c => c.Minutes)]);
-        sheets.Add(("Progress", progressRows));
+        progressRows.Add(["Завершённые тренировки", data.Workouts.Count(w => w.CompletedAt.HasValue)]);
+        progressRows.Add(["Всего рабочих подходов", data.Workouts.SelectMany(w => w.Sets).Count(s => !s.Warmup)]);
+        progressRows.Add([volumeField, data.Workouts.Sum(w => ProgressAnalytics.WorkingVolume(w, volumeUnit))]);
+        progressRows.Add(["Всего кардио, мин", data.Cardio.Sum(c => c.Minutes)]);
+        sheets.Add(("Прогресс", progressRows));
 
-        // 9. AI_Context
         List<object?[]> aiRows = new()
         {
-            new object?[] { "Key", "Value" },
-            new object?[] { "ExportedAt", data.ExportedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm") },
-            new object?[] { "Goal", data.Profile?.Goal ?? "не указана" },
-            new object?[] { "AdaptationWeek", data.Profile?.AdaptationWeek?.ToString() ?? "выключена" },
+            new object?[] { "Ключ", "Значение" },
+            new object?[] { "Дата экспорта", data.ExportedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm") },
+            new object?[] { "Цель", data.Profile?.Goal ?? "не указана" },
+            new object?[] { "Неделя адаптации", data.Profile?.AdaptationWeek?.ToString() ?? "выключена" },
         };
         if (data.Training?.Mesocycle is { } meso)
         {
-            aiRows.Add(["MesocycleNumber", meso.Number]);
-            aiRows.Add(["MesocycleWeek", meso.IsDeloadWeek ? $"deload (после {meso.WorkingWeeks} нед.)" : $"{meso.CurrentWeek}/{meso.WorkingWeeks}"]);
-            aiRows.Add(["MesocycleIsDeload", meso.IsDeloadWeek]);
-            aiRows.Add(["MesocycleTargetRir", MesocycleEngine.TargetRir(meso)]);
+            aiRows.Add(["Номер мезоцикла", meso.Number]);
+            aiRows.Add(["Неделя мезоцикла", meso.IsDeloadWeek ? $"разгрузка (после {meso.WorkingWeeks} нед.)" : $"{meso.CurrentWeek}/{meso.WorkingWeeks}"]);
+            aiRows.Add(["Разгрузочная неделя", meso.IsDeloadWeek]);
+            aiRows.Add(["Целевой RIR мезоцикла", MesocycleEngine.TargetRir(meso)]);
         }
         else
         {
-            aiRows.Add(["Mesocycle", "не настроен"]);
+            aiRows.Add(["Мезоцикл", "не настроен"]);
         }
-        aiRows.Add(["Note", "Числа приведены в фактических единицах. Отсутствующие значения оставлены пустыми и не являются нулями. Не ставь медицинский диагноз."]);
-        sheets.Add(("AI_Context", aiRows));
+        aiRows.Add(["Примечание", "Вес гантели указан за одну, в объёме учтены обе. Отсутствующие значения оставлены пустыми и не являются нулями. Не ставь медицинский диагноз."]);
+        sheets.Add(("Контекст для ИИ", aiRows));
 
         return sheets;
     }
@@ -251,7 +246,7 @@ public static class XlsxExporter
             new XElement(PkgRelNs + "Relationships",
                 new XElement(PkgRelNs + "Relationship",
                     new XAttribute("Id", "rId1"),
-                    new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"),
+                    new XAttribute("Тип", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"),
                     new XAttribute("Target", "xl/workbook.xml"))));
 
     private static XDocument BuildWorkbook(List<(string Name, List<object?[]> Rows)> sheets)
@@ -277,12 +272,12 @@ public static class XlsxExporter
         {
             rels.Add(new XElement(PkgRelNs + "Relationship",
                 new XAttribute("Id", $"rId{i}"),
-                new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"),
+                new XAttribute("Тип", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"),
                 new XAttribute("Target", $"worksheets/sheet{i}.xml")));
         }
         rels.Add(new XElement(PkgRelNs + "Relationship",
             new XAttribute("Id", $"rId{sheetCount + 1}"),
-            new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"),
+            new XAttribute("Тип", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"),
             new XAttribute("Target", "styles.xml")));
         return new XDocument(new XDeclaration("1.0", "utf-8", null), rels);
     }
@@ -349,6 +344,20 @@ public static class XlsxExporter
 
     private static string SanitizeText(string text)
     {
+        StringBuilder clean = new(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (XmlConvert.IsXmlChar(text[i]))
+            {
+                clean.Append(text[i]);
+            }
+            else if (char.IsSurrogatePair(text, i))
+            {
+                clean.Append(text, i, 2);
+                i++;
+            }
+        }
+        text = clean.ToString();
         if (text.Length > 0 && (text[0] == '=' || text[0] == '+' || text[0] == '-' || text[0] == '@'))
         {
             return "'" + text;

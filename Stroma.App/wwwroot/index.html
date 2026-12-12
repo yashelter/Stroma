@@ -2,17 +2,32 @@
 <html lang="ru">
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Stroma — тренировочный дневник</title>
     <base href="/" />
+    <script>
+        document.documentElement.dataset.theme = localStorage.getItem('stromaTheme')
+            || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    </script>
     <link rel="stylesheet" href="app.css" />
 </head>
 <body>
     <div id="app">Загрузка Stroma...</div>
     <script src="_framework/blazor.webview.js" autostart="false"></script>
     <script>
-        window.sportUi = {
-            setTheme(theme) { document.documentElement.dataset.theme = theme; }
+        window.stromaUi = {
+            setTheme(theme, system) {
+                document.documentElement.dataset.theme = theme;
+                if (system) localStorage.removeItem('stromaTheme');
+                else localStorage.setItem('stromaTheme', theme);
+            },
+            dismissModal() {
+                const overlays = document.querySelectorAll('.modal-backdrop, .sheet-backdrop');
+                const modal = overlays[overlays.length - 1];
+                if (!modal) return false;
+                (modal.querySelector('[data-dismiss]') || modal).click();
+                return true;
+            }
         };
     </script>
 </body>

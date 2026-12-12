@@ -38,7 +38,8 @@ public static class MesocycleEngine
             exercise.ProgressionMode is not (TrainingProgression.DURATION or TrainingProgression.DISTANCE))
         {
             decimal step = exercise.Step > 0 ? exercise.Step : 1m;
-            weight = Math.Max(0m, Math.Floor(exercise.Weight * state.DeloadWeightFactor / step) * step);
+            weight = Math.Clamp(Math.Floor(exercise.Weight * state.DeloadWeightFactor / step) * step,
+                Math.Min(exercise.Weight, step), exercise.Weight);
         }
         return exercise with { Sets = sets, Weight = weight, IncreaseAllowed = false };
     }

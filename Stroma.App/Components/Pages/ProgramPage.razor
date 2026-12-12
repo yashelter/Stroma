@@ -9,19 +9,25 @@
 
 @if (_draft != null)
 {
-    <div class="panel">
-        <h2>@(_draft.Name.Length == 0 ? "Новый шаблон" : "Редактирование шаблона")</h2>
-        <label>Название <input @bind="_name" /></label>
-        <label>Заметка <textarea rows="2" @bind="_notes"></textarea></label>
-        <PoolPicker @bind-Keys="_keys" />
-        <div class="actions">
-            <button class="primary" disabled="@(_keys.Count == 0)" @onclick="SaveAsync">Сохранить</button>
-            <button @onclick="() => _draft = null">Отмена</button>
+    <div class="sheet-backdrop">
+        <div class="sheet-card" role="dialog" aria-modal="true">
+            <div class="sheet-body">
+            <div class="panel">
+                <h2>@(_draft.Name.Length == 0 ? "Новый шаблон" : "Редактирование шаблона")</h2>
+                <label>Название <input @bind="_name" /></label>
+                <label>Заметка <textarea rows="2" @bind="_notes"></textarea></label>
+                <PoolPicker @bind-Keys="_keys" />
+                <div class="actions">
+                    <ActionButton Class="primary" Disabled="@(_keys.Count == 0)" OnClick="SaveAsync">Сохранить</ActionButton>
+                    <button @onclick="() => _draft = null" data-dismiss>Отмена</button>
+                </div>
+                @foreach (string error in _errors)
+                {
+                    <p role="alert">@error</p>
+                }
+            </div>
+            </div>
         </div>
-        @foreach (string error in _errors)
-        {
-            <p role="alert">@error</p>
-        }
     </div>
 }
 
@@ -38,7 +44,7 @@
             <button class="small" @onclick="() => Edit(template)">Редактировать</button>
             @if (_removeId == template.Id)
             {
-                <button class="small danger" @onclick="() => DeleteAsync(template.Id)">Подтвердить удаление</button>
+                <ActionButton Class="small danger" OnClick="() => DeleteAsync(template.Id)">Подтвердить удаление</ActionButton>
                 <button class="small" @onclick="() => _removeId = null">Отмена</button>
             }
             else

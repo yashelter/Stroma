@@ -313,4 +313,50 @@ public sealed class TrainingLibraryTests
         return new WorkoutDocument(Guid.NewGuid(), Guid.Empty, 0, new WorkoutPlan(Guid.NewGuid(), "A", [plan]),
             start, start.AddHours(1), reps.Select(n => new SetInput(Guid.NewGuid(), plan.Id, plan.Weight, n, false, false, false)).ToList(), 1);
     }
+
+    [Fact]
+    public void StarterWeightsAndUnusedSettingsCanBeEditedWithoutReset()
+    {
+        TrainingLibrary library = TrainingMigration.FromProgram(StarterProgram.Create());
+        PoolExercise press = library.Exercises.Single(e => e.Key == "bench_press");
+        Assert.Equal(TrainingProgression.DOUBLE, press.Mode);
+        Assert.Equal(8, press.MinReps);
+        Assert.Equal(12, press.MaxReps);
+        Assert.Equal("time", library.Exercises.Single(e => e.Name.StartsWith("Плавание")).LoadUnit);
+        PoolExercise updated = press with { StartWeight = 60 };
+        Assert.False(TrainingImport.NeedsReset(library, updated));
+        TrainingLibrary? result = TrainingImport.MergeExercises([updated], library).Library;
+        Assert.NotNull(result);
+        Assert.NotNull(TrainingImport.MergeExercises([updated with { Sets = 5 }], result).Library);
+        result.Progress[updated.Key] = new(WorkingWeight: 65);
+        Assert.True(TrainingImport.NeedsReset(result, updated with { Sets = 5 }));
+    }
+
+    [Fact]
+    public void MarkdownTakesPriorityOverSurroundingBracesAndInvalidBlocks()
+    {
+        string input = """
+            Пример {}
+            ```json
+            {broken}
+            ```
+            ```json
+            {"exercises":[{"key":"curl","name":"Бицепс","sets":3,"mode":"manual","step":0,"repsByStage":[10]}]}
+            ```
+            {}
+            """;
+        TrainingLibrary? parsed = TrainingImport.Parse(input, TrainingLibrary.Empty, true).Library;
+        Assert.NotNull(parsed);
+        Assert.Equal("curl", Assert.Single(parsed.Exercises).Key);
+    }
+
+    [Fact]
+    public void NonWeightModesDoNotRequireWeightStep()
+    {
+        PoolExercise timed = new("plank", "Планка", 1, Step: 0, Mode: TrainingProgression.DURATION, DurationSeconds: 30);
+        PoolExercise distance = new("swim", "Плавание", 1, Step: 0, Mode: TrainingProgression.DISTANCE, Distance: 100);
+        PoolExercise manual = new("pull", "Подтягивания", 1, Step: 0, Mode: TrainingProgression.MANUAL, RepsByStage: [10]);
+        Assert.Empty(TrainingImport.MergeExercises([timed, distance, manual], TrainingLibrary.Empty).Errors);
+        Assert.Null(TrainingImport.MergeExercises([manual with { RepsByStage = [] }], TrainingLibrary.Empty).Library);
+    }
 }

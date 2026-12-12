@@ -81,7 +81,7 @@ public sealed class ProgressAnalyticsTests
         IReadOnlyList<MuscleVolumeStat> stats = ProgressAnalytics.MuscleDistribution([workout], localDay.Date, localDay.Date);
         Assert.Contains(stats, s => s.MuscleGroup == "Грудь" && s.DirectSets == 3 && s.IndirectSets == 0);
         Assert.Contains(stats, s => s.MuscleGroup == "Трицепс" && s.DirectSets == 3 && s.IndirectSets == 0);
-        Assert.Contains(stats, s => s.MuscleGroup == "Передние дельты" && s.DirectSets == 0 && s.IndirectSets == 3);
+        Assert.Contains(stats, s => s.MuscleGroup == "Плечи" && s.DirectSets == 0 && s.IndirectSets == 3);
         Assert.DoesNotContain(stats, s => s.MuscleGroup.Contains("Тр") && s.MuscleGroup != "Трицепс");
 
         // CurrentWeekMuscleDistribution includes workouts from the same Mon-Sun week and excludes prior weeks
@@ -119,5 +119,43 @@ public sealed class ProgressAnalyticsTests
         WeeklyMuscleVolumeStat chestNewUser = monthForNewUser.Single(s => s.MuscleGroup == "Грудь");
         Assert.Equal(3, chestNewUser.TotalDirectSets);
         Assert.Equal(3m, chestNewUser.DirectSetsPerWeek);
+    }
+
+    [Theory]
+    [InlineData("Гипертрофия", 0, 2150)]
+    [InlineData("Набор массы", 2, 1900)]
+    [InlineData("Набор массы", 1, 2000)]
+    [InlineData("Снижение веса", 0, 1850)]
+    [InlineData("Сушка", -1, 2000)]
+    [InlineData("Поддержание формы", 0, 2000)]
+    [InlineData("Поддержание формы", 1, 1900)]
+    [InlineData("Поддержание формы", -1, 2100)]
+    public void CalorieTargetsFollowRecentTrendAndGoal(string goal, int delta, int expected)
+    {
+        DateTimeOffset start = new(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+        ProfileInput profile = new("Анна", null, null, null, goal, "UTC", Units: "lb");
+        List<MeasurementInput> weights = [new(Guid.NewGuid(), start.AddYears(-1), 35, null)];
+        weights.AddRange(Enumerable.Range(0, 4).Select(i => new MeasurementInput(Guid.NewGuid(), start.AddDays(i * 5), 80 + delta * i / 3m, null)));
+        List<NutritionInput> food = Enumerable.Range(0, 10)
+            .Select(i => new NutritionInput(Guid.NewGuid(), start.AddDays(i), 2000, null, null, null, null, null, null)).ToList();
+        CalorieRecommendation result = ProgressAnalytics.RecommendCalories(profile, weights, food);
+        Assert.Equal(expected, result.SuggestedCalories);
+        Assert.Contains("фунт.", result.Reason);
+        Assert.False(ProgressAnalytics.RecommendCalories(profile, weights, food.Select(n => n with { At = start }).ToList()).HasEnoughData);
+        Assert.False(ProgressAnalytics.RecommendCalories(profile, weights, food.Select(n => n with { At = n.At.AddMonths(-1) }).ToList()).HasEnoughData);
+    }
+
+    [Fact]
+    public void PairedWeightsCountTwiceAndBodyweightIsUnitNeutral()
+    {
+        PoolExercise exercise = new("bench_press", "Другое название", 1, 10, RepsByStage: [10], PerDumbbell: true);
+        ExercisePlan plan = TrainingProgression.Resolve(exercise, new());
+        SetInput set = new(Guid.NewGuid(), plan.Id, 10, 10, false, false, false);
+        WorkoutDocument workout = new(Guid.NewGuid(), Guid.Empty, 0, new(Guid.NewGuid(), "А", [plan]),
+            DateTimeOffset.Now, DateTimeOffset.Now, [set], 1);
+        Assert.Equal(200, ProgressAnalytics.WorkingVolume(workout, "kg"));
+        Assert.Contains(ProgressAnalytics.MuscleDistribution([workout], DateTime.Today, DateTime.Today), m => m.MuscleGroup == "Грудь");
+        workout.Plan.Exercises[0] = plan with { LoadUnit = "bodyweight" };
+        Assert.Equal(10, ProgressAnalytics.WeightIn(workout, set, "lb"));
     }
 }

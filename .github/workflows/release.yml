@@ -37,7 +37,7 @@ jobs:
             NUMERIC="1.0.0"
           fi
           IFS='.' read -r MAJ MIN PAT <<< "$NUMERIC"
-          VCODE=$(( MAJ * 10000 + MIN * 100 + PAT ))
+          VCODE=$(( 10#$MAJ * 10000 + 10#$MIN * 100 + 10#$PAT ))
           if [ "$VCODE" -lt 1 ]; then VCODE=1; fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "semver=$CLEAN" >> "$GITHUB_OUTPUT"
@@ -97,7 +97,8 @@ jobs:
         run: |
           APK=$(find publish/android -name "*-Signed.apk" | head -n 1)
           if [ -z "$APK" ]; then
-            APK=$(find publish/android -name "*.apk" | head -n 1)
+            echo "Signed APK not found" >&2
+            exit 1
           fi
           TARGET="publish/android/Stroma-${TAG}-android.apk"
           cp "$APK" "$TARGET"

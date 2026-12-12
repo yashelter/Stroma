@@ -1,4 +1,6 @@
-namespace Stroma.Core;
+namespace Stroma.Core.Legacy;
+
+// Retained for compatibility with the original ProgramDocument format.
 
 public static class CycleEngine
 {

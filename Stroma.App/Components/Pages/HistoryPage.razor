@@ -5,30 +5,40 @@
 
 @if (_editingWorkout != null && _editingSet != null)
 {
-    <div class="panel">
-        <h2>Редактирование подхода</h2>
-        <div class="form-grid">
-            <label>Вес, @TrainingTargetText.Unit(_editUnit) <input type="number" min="0" step="0.5" @bind="_editWeight" /></label>
-            <label>Повторения <input type="number" min="0" @bind="_editReps" /></label>
-            <label>Длительность, с <input type="number" min="0" @bind="_editDuration" /></label>
-            <label>Дистанция, м <input type="number" min="0" @bind="_editDistance" /></label>
-            @if (!_editingSet.Warmup)
-            {
-                <label>RIR
-                    <select @bind="_editRir">
-                        <option value="">—</option>
-                        <option value="0">0</option>
-                        <option value="1">1</option>
-                        <option value="2">2</option>
-                        <option value="3">3</option>
-                        <option value="4">4+</option>
-                    </select>
-                </label>
-            }
-        </div>
-        <div class="actions">
-            <button class="primary small" @onclick="SaveEditAsync">Сохранить</button>
-            <button class="small quiet" @onclick="CancelEdit">Отмена</button>
+    <div class="sheet-backdrop">
+        <div class="sheet-card" role="dialog" aria-modal="true">
+            <div class="sheet-body">
+            <div class="panel">
+                <p role="alert">@_error</p>
+                <h2>Редактирование подхода</h2>
+                <div class="form-grid">
+                    <label>Вес, @TrainingTargetText.Unit(_editUnit) <input type="number" min="0" step="0.5" @bind="_editWeight" /></label>
+                    <label>Повторения <input type="number" min="0" @bind="_editReps" /></label>
+                    <label>Длительность, с <input type="number" min="0" @bind="_editDuration" /></label>
+                    <label>Дистанция, м <input type="number" min="0" @bind="_editDistance" /></label>
+                    <label><input type="checkbox" @bind="_warmup" /> Разминочный</label>
+                    <label><input type="checkbox" @bind="_pain" /> Боль</label>
+                    <label><input type="checkbox" @bind="_technique" /> Нарушение техники</label>
+                    @if (!_warmup)
+                    {
+                        <label>RIR
+                            <select @bind="_editRir">
+                                <option value="">—</option>
+                                <option value="0">0</option>
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                                <option value="3">3</option>
+                                <option value="4">4+</option>
+                            </select>
+                        </label>
+                    }
+                </div>
+                <div class="actions">
+                    <ActionButton Class="primary small" OnClick="SaveEditAsync">Сохранить</ActionButton>
+                    <button class="small quiet" @onclick="CancelEdit" data-dismiss>Отмена</button>
+                </div>
+            </div>
+            </div>
         </div>
     </div>
 }
@@ -40,14 +50,15 @@
 @if (completed.Count == 0)
 {
     <div class="panel">
-        <p class="muted">Завершённых тренировок пока нет.</p>
+        <p class="empty-state">Завершённых тренировок пока нет.</p>
     </div>
 }
 else
 {
     @foreach (WorkoutDocument workout in completed)
     {
-        <div class="panel">
+        <details class="panel" @key="workout.Id">
+            <summary>@workout.Plan.Name · @workout.StartedAt.LocalDateTime.ToString("dd.MM.yyyy")</summary>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;">
                 <div>
                     <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;">
@@ -66,7 +77,7 @@ else
                     </p>
                 </div>
                 <button class="small" @onclick="() => State.OpenWorkoutSummary(workout)">Итоги</button>
-                <span class="badge">@ProgressAnalytics.WorkingVolume(workout, State.Profile.Units).ToString("0.#") @State.Profile.Units</span>
+                <span class="badge">@ProgressAnalytics.WorkingVolume(workout, State.Profile.Units).ToString("0.#") @TrainingTargetText.Unit(State.Profile.Units)</span>
             </div>
 
             @foreach (SetInput set in workout.Sets)
@@ -76,25 +87,26 @@ else
                 string unit = plan?.ProgressRevision.HasValue == true ? plan.LoadUnit : State.Profile.Units;
                 <div class="list-row" style="padding:.45rem 0;">
                     <div>
-                        <strong>@exName</strong>: @TrainingTargetText.Weight(set.Weight, unit) × @set.Reps
+                        <strong>@exName</strong>: @TrainingTargetText.Set(set, plan?.ProgressionMode, unit)
                         @if (set.Warmup) { <span class="badge">разм.</span> }
                         @if (set.Rir.HasValue) { <span class="badge">RIR @(set.Rir.Value >= 4 ? "4+" : set.Rir.Value.ToString())</span> }
-                        @if (set.DurationSeconds.HasValue) { <span> · @set.DurationSeconds с</span> }
-                        @if (set.Distance.HasValue) { <span> · @set.Distance м</span> }
                     </div>
                     <div class="actions" style="margin:0;">
                         <button class="small" @onclick="() => BeginEdit(workout, set)">Изм.</button>
-                        <button class="small danger" @onclick="() => State.DeleteSetAsync(workout.Id, set.Id)">×</button>
+                        <ActionButton Class="small danger" Confirm="Удалить подход?" OnClick="() => DeleteSetAsync(workout.Id, set.Id)">×</ActionButton>
                     </div>
                 </div>
             }
-        </div>
+            <ActionButton Class="small danger" Confirm="Удалить тренировку и все её подходы?" OnClick="() => State.DeleteWorkoutAsync(workout.Id)">Удалить тренировку</ActionButton>
+        </details>
     }
 }
 
 @code {
     private WorkoutDocument? _editingWorkout;
     private SetInput? _editingSet;
+    private bool _warmup, _pain, _technique;
+    private string? _error;
     private decimal _editWeight;
     private int _editReps;
     private string _editUnit = "";
@@ -107,11 +119,24 @@ else
         _editingSet = set;
         ExercisePlan? plan = workout.Plan.Exercises.Find(e => e.Id == set.ExerciseId);
         _editUnit = plan?.ProgressRevision.HasValue == true ? plan.LoadUnit : State.Profile.Units;
+        _error = null;
+        _warmup = set.Warmup;
+        _pain = set.Pain;
+        _technique = set.TechniqueIssue;
         _editWeight = set.Weight;
         _editReps = set.Reps;
         _editDuration = set.DurationSeconds;
         _editDistance = set.Distance;
         _editRir = set.Rir;
+    }
+
+    private async Task DeleteSetAsync(Guid workoutId, Guid setId)
+    {
+        if (_editingSet?.Id == setId)
+        {
+            CancelEdit();
+        }
+        await State.DeleteSetAsync(workoutId, setId);
     }
 
     private void CancelEdit()
@@ -123,13 +148,27 @@ else
     private async Task SaveEditAsync()
     {
         if (_editingWorkout == null || _editingSet == null) { return; }
+        string? mode = _editingWorkout.Plan.Exercises.Find(e => e.Id == _editingSet.ExerciseId)?.ProgressionMode;
+        if (_editWeight < 0 || _editReps < 0 || _editDistance < 0 || _editDuration < 0 || (mode switch
+        {
+            TrainingProgression.DURATION => _editDuration is null or <= 0,
+            TrainingProgression.DISTANCE => _editDistance is null or <= 0,
+            _ => _editReps == 0
+        }))
+        {
+            _error = "Проверьте вес и укажите положительный результат подхода.";
+            return;
+        }
         await State.UpdateSetInWorkoutAsync(_editingWorkout.Id, _editingSet with
         {
             Weight = _editWeight,
             Reps = _editReps,
             DurationSeconds = _editDuration,
             Distance = _editDistance,
-            Rir = _editingSet.Warmup ? null : _editRir
+            Warmup = _warmup,
+            Pain = _pain,
+            TechniqueIssue = _technique,
+            Rir = _warmup ? null : _editRir
         });
         CancelEdit();
     }

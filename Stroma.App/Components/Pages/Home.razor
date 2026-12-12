@@ -16,7 +16,7 @@ else if (State.Section == "Тренировка" && State.ActiveWorkout != null)
 }
 else if (State.Section == "Итоги" && State.LastCompleted != null)
 {
-    <WorkoutSummaryPage />
+    <WorkoutSummaryPage @key="State.LastCompleted.Id" />
 }
 else if (State.Section == "Плавание")
 {
@@ -53,13 +53,23 @@ else
         State.StateChanged += OnChanged;
     }
 
+    private bool _disposed;
+
     private async void OnChanged()
     {
-        await InvokeAsync(StateHasChanged);
+        try
+        {
+            if (!_disposed)
+            {
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (ObjectDisposedException) when (_disposed) { }
     }
 
     public void Dispose()
     {
+        _disposed = true;
         State.StateChanged -= OnChanged;
     }
 }

@@ -91,36 +91,44 @@ public static class UpdateChecker
         if (!string.IsNullOrEmpty(dir)) { Directory.CreateDirectory(dir); }
 
         string tempPath = destinationPath + ".download";
-        using HttpRequestMessage request = new(HttpMethod.Get, asset.DownloadUrl);
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Stroma-Updater", "1.0"));
-        using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        long total = response.Content.Headers.ContentLength ?? asset.Size;
-        await using (Stream source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
-        await using (FileStream target = File.Create(tempPath))
+        try
         {
-            byte[] buffer = new byte[128 * 1024];
-            long readTotal = 0;
-            int lastPercent = -1;
-            int read;
-            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            using HttpRequestMessage request = new(HttpMethod.Get, asset.DownloadUrl);
+            request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Stroma-Updater", "1.0"));
+            using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+
+            long total = response.Content.Headers.ContentLength ?? asset.Size;
+            await using (Stream source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+            await using (FileStream target = File.Create(tempPath))
             {
-                await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                readTotal += read;
-                if (total > 0 && progress != null)
+                byte[] buffer = new byte[128 * 1024];
+                long readTotal = 0;
+                int lastPercent = -1;
+                int read;
+                while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
                 {
-                    int percent = (int)Math.Clamp(readTotal * 100.0 / total, 0, 100);
-                    if (percent != lastPercent)
+                    await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    readTotal += read;
+                    if (total > 0 && progress != null)
                     {
-                        lastPercent = percent;
-                        progress.Report(percent);
+                        int percent = (int)Math.Clamp(readTotal * 100.0 / total, 0, 100);
+                        if (percent != lastPercent)
+                        {
+                            lastPercent = percent;
+                            progress.Report(percent);
+                        }
                     }
                 }
             }
-        }
 
-        File.Move(tempPath, destinationPath, overwrite: true);
+            ct.ThrowIfCancellationRequested();
+            File.Move(tempPath, destinationPath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(tempPath);
+        }
     }
 
     private static ReleaseAsset? PickApk(JsonElement release)

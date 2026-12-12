@@ -71,7 +71,13 @@ public sealed class AppUpdateService
         Changed?.Invoke();
     }
 
-    public async Task DownloadAndInstallAsync()
+    internal void ReportInstallation(string message)
+    {
+        Status = message;
+        Changed?.Invoke();
+    }
+
+    public async Task DownloadAndInstallAsync(CancellationToken ct = default)
     {
         AvailableUpdate? update = Available;
         if (update == null || IsBusy) { return; }
@@ -91,16 +97,28 @@ public sealed class AppUpdateService
 
             Progress<int> progress = new(percent =>
             {
+                if (!DownloadPercent.HasValue)
+                {
+                    return;
+                }
                 DownloadPercent = percent;
                 Changed?.Invoke();
             });
-            await UpdateChecker.DownloadAsync(Http, update.Asset, path, progress);
+            await UpdateChecker.DownloadAsync(Http, update.Asset, path, progress, ct);
 
-            Status = "Запуск установки...";
+            Status = "Подтвердите установку в системном окне.";
             Changed?.Invoke();
-            string? error = await _installer.InstallAsync(path);
-            Status = error ?? "Подтвердите установку в системном окне.";
+            string? error = await _installer.InstallAsync(path, ct);
+            if (error != null)
+            {
+                Status = error;
+            }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            Status = "Обновление отменено.";
+        }
+        // The banner and profile share one error boundary for download and installation.
         catch (Exception ex)
         {
             Status = "Ошибка загрузки обновления: " + ex.Message;

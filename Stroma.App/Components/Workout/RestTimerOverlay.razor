@@ -2,9 +2,7 @@
 @implements IDisposable
 
 <div class="rest">
-    <p class="eyebrow">ОТДЫХ МЕЖДУ ПОДХОДАМИ</p>
-    <h1>@Timer.FormattedRemaining</h1>
-    <p class="muted">Восстановите дыхание перед следующим подходом</p>
+    <strong>Отдых · @Timer.FormattedRemaining</strong>
     <div class="actions">
         <button @onclick="() => Timer.AddSeconds(15)">+15 сек</button>
         <button @onclick="() => Timer.AddSeconds(30)">+30 сек</button>
@@ -16,7 +14,7 @@
         {
             <button @onclick="Timer.Pause">Пауза</button>
         }
-        <button class="primary" @onclick="SkipAsync">Пропустить отдых</button>
+        <button class="primary" @onclick="SkipAsync">Пропустить</button>
     </div>
 </div>
 
@@ -28,7 +26,22 @@
         Timer.Changed += OnTick;
     }
 
-    private async void OnTick() => await InvokeAsync(StateHasChanged);
+    private bool _disposed;
+
+    private void OnTick() => _ = RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        try
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException) when (_disposed) { }
+    }
 
     private async Task SkipAsync()
     {
@@ -38,6 +51,7 @@
 
     public void Dispose()
     {
+        _disposed = true;
         Timer.Changed -= OnTick;
     }
 }

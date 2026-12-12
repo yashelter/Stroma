@@ -45,6 +45,11 @@ public sealed class WorkoutFlowTests : IDisposable
         Assert.Equal(60m, TrainingProgression.Resolve(press, reopened.Training.ProgressFor(press.Key)).Weight);
         Assert.True(await reopened.ApplyRecommendationAsync(completed.Id, firstPlan.Id, next));
         Assert.False(await reopened.ApplyRecommendationAsync(completed.Id, firstPlan.Id, next));
+        Assert.Contains(firstPlan.Id, reopened.LastCompleted!.AcceptedExerciseIds!);
+        await reopened.ReloadAllAsync();
+        WorkoutDocument saved = Assert.Single(reopened.History);
+        Assert.Equal(firstPlan.Id, Assert.Single(saved.AcceptedExerciseIds!));
+        Assert.Null(reopened.Recommend(saved, firstPlan).Next);
 
         Assert.Null(await reopened.StartWorkoutAsync("Следующее занятие", selected, templateFirst ? null : template));
         ExercisePlan secondPlan = Assert.Single(reopened.ActiveWorkout!.Plan.Exercises);
@@ -127,6 +132,93 @@ public sealed class WorkoutFlowTests : IDisposable
         Assert.Null(state.Training.Mesocycle);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReplacementUsesDeloadAtStartOfWorkoutAsync(bool deload)
+    {
+        using SportAppState state = new(new SqliteSportRepository(_dbPath), _platform, _platform);
+        await state.InitializeAsync();
+        PoolExercise press = new("press", "Жим", 4, 60m, 2.5m, [10]);
+        PoolExercise row = press with { Key = "row", Name = "Тяга" };
+        Assert.True(await state.SaveTrainingAsync(state.Training with { Exercises = [press, row] }));
+        Assert.True(await state.StartMesocycleAsync());
+        if (deload)
+        {
+            Assert.True(await state.StartEarlyDeloadAsync());
+        }
+        Assert.Null(await state.StartWorkoutAsync("Грудь", [press.Key]));
+        Guid exerciseId = Assert.Single(state.ActiveWorkout!.Plan.Exercises).Id;
+        Assert.True(await state.SkipOrReplaceExerciseAsync(exerciseId));
+        Assert.Contains(exerciseId, state.ActiveWorkout.SkippedExerciseIds!);
+        Assert.True(await state.SkipOrReplaceExerciseAsync(exerciseId));
+        Assert.Empty(state.ActiveWorkout.SkippedExerciseIds!);
+        Assert.True(deload ? await state.AdvanceMesocycleWeekAsync() : await state.StartEarlyDeloadAsync());
+        Assert.True(await state.SkipOrReplaceExerciseAsync(exerciseId, row.Key));
+        ExercisePlan replacement = Assert.Single(state.ActiveWorkout.Plan.Exercises);
+        Assert.Equal(deload ? 2 : 4, replacement.Sets);
+        Assert.Equal(!deload, replacement.IncreaseAllowed);
+        Assert.Equal(deload, replacement.Weight < row.StartWeight);
+    }
+
+    [Fact]
+    public async Task DeleteWorkoutAndDiscardActiveResetStateAsync()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        using SportAppState state = new(repo, _platform, _platform);
+        await state.InitializeAsync();
+        PoolExercise press = new("press", "Жим", 4, 60m, 2.5m, [10]);
+        WorkoutTemplate template = new(Guid.NewGuid(), "Грудь", [press.Key]);
+        Assert.True(await state.SaveTrainingAsync(state.Training with { Exercises = [press], Workouts = [template] }));
+        Assert.Null(await state.StartWorkoutAsync(template.Name, template.ExerciseKeys));
+        WorkoutDocument first = state.ActiveWorkout!;
+        SetInput set = new(Guid.NewGuid(), first.Plan.Exercises[0].Id, 60, 10, false, false, false);
+        Assert.True(await state.SaveSetAsync(set));
+        await state.DeleteSetAsync(first.Id, set.Id);
+        await state.UpdateSetInWorkoutAsync(first.Id, set);
+        Assert.Empty(state.ActiveWorkout!.Sets);
+        await state.CompleteActiveWorkoutAsync();
+        Assert.Null(await state.StartWorkoutAsync(template.Name, template.ExerciseKeys));
+        Guid second = state.ActiveWorkout!.Id;
+        state.ShowAllExercises = true;
+        await state.DiscardActiveWorkoutAsync();
+        Assert.Null(await repo.GetWorkoutByIdAsync(second));
+        Assert.Null(state.ActiveWorkout);
+        Assert.False(state.ShowAllExercises);
+        Assert.Single(state.History);
+        await state.DeleteWorkoutAsync(first.Id);
+        Assert.Null(state.LastCompleted);
+        Assert.Empty(state.History);
+        Assert.Empty(await repo.GetWorkoutHistoryAsync());
+        Assert.False(await state.DeleteExerciseAsync(press.Key, false));
+        Assert.True(await state.DeleteExerciseAsync(press.Key, true));
+        Assert.Empty(state.Training.Workouts);
+        Assert.Empty(state.Training.Exercises);
+    }
+
+    [Fact]
+    public async Task BackupRestoresProfileAndInitialMeasurementsAndStopsTimerAsync()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        using SportAppState state = new(repo, _platform, _platform);
+        await state.InitializeAsync();
+        await state.SaveProfileAsync(state.Profile with { Weight = 80, Waist = 85, OnboardingCompleted = true });
+        await state.CreateStarterProgramAsync();
+        string json = System.Text.Json.JsonSerializer.Serialize(await repo.ExportBackupAsync());
+        await state.SaveProfileAsync(state.Profile with { Weight = 90 });
+        await state.DeleteMeasurementAsync(Assert.Single(state.Measurements).Id);
+        WorkoutTemplate workout = state.Training.Workouts.Single(w => w.Name == "Плавание");
+        Assert.Null(await state.StartWorkoutAsync(workout.Name, workout.ExerciseKeys));
+        await state.CompleteActiveWorkoutAsync();
+        _platform.Start(60);
+        Assert.True(await state.ImportJsonBackupAsync(json));
+        Assert.False(_platform.IsRunning);
+        Assert.Null(state.LastCompleted);
+        Assert.Empty(state.History);
+        Assert.Equal(80m, state.Profile.Weight);
+        Assert.Equal(85m, Assert.Single(state.Measurements).Waist);
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
@@ -135,17 +227,17 @@ public sealed class WorkoutFlowTests : IDisposable
 
     private sealed class InactivePlatform : IRestTimerService, IPlatformBridge
     {
-        public bool IsRunning => false;
+        public bool IsRunning { get; private set; }
         public bool IsPaused => false;
         public int RemainingSeconds => 0;
         public string FormattedRemaining => "";
         public event Action? Changed { add { } remove { } }
         public event Action? Completed { add { } remove { } }
-        public void Start(int seconds) { }
+        public void Start(int seconds) => IsRunning = true;
         public void AddSeconds(int seconds) { }
         public void Pause() { }
         public void Resume() { }
-        public void Skip() { }
+        public void Skip() => IsRunning = false;
         public void Dispose() { }
         public Task ShareBytesAsync(string fileName, byte[] bytes, string title, string? message = null) => Task.CompletedTask;
         public Task CopyToClipboardAsync(string text) => Task.CompletedTask;

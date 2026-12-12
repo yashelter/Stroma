@@ -7,7 +7,7 @@
     decimal volume = ProgressAnalytics.WorkingVolume(workout, State.Profile.Units);
 
     WorkoutDocument? prevSame = State.History
-        .Where(w => w.CompletedAt != null && w.Id != workout.Id && w.Plan.Id == workout.Plan.Id && w.StartedAt < workout.StartedAt)
+        .Where(w => w.CompletedAt != null && w.IsDeload == workout.IsDeload && w.Id != workout.Id && w.Plan.Id == workout.Plan.Id && w.StartedAt < workout.StartedAt)
         .OrderByDescending(w => w.StartedAt)
         .FirstOrDefault();
     decimal? prevVolume = prevSame != null ? ProgressAnalytics.WorkingVolume(prevSame, State.Profile.Units) : null;
@@ -27,14 +27,14 @@
     </div>
     <div class="metric-box">
         <small>Тоннаж</small>
-        <strong>@volume.ToString("0.#") @State.Profile.Units</strong>
+        <strong>@volume.ToString("0.#") @TrainingTargetText.Unit(State.Profile.Units)</strong>
     </div>
     @if (prevVolume.HasValue)
     {
         decimal diff = volume - prevVolume.Value;
         <div class="metric-box">
             <small>К прошлому разу</small>
-            <strong>@(diff >= 0 ? "+" : "")@diff.ToString("0.#") @State.Profile.Units</strong>
+            <strong>@(diff >= 0 ? "+" : "")@diff.ToString("0.#") @TrainingTargetText.Unit(State.Profile.Units)</strong>
         </div>
     }
 </div>
@@ -53,6 +53,16 @@
 
     @foreach (ExercisePlan item in workout.Plan.Exercises)
     {
+        @if (workout.SkippedExerciseIds?.Contains(item.Id) == true)
+        {
+            <p>@item.Name <span class="badge">Пропущено</span></p>
+            continue;
+        }
+        @if (workout.AcceptedExerciseIds?.Contains(item.Id) == true && !_applied.ContainsKey(item.Id))
+        {
+            <p>@item.Name <span class="badge ok">Принято</span></p>
+            continue;
+        }
         (Recommendation rec, ExerciseProgress? next) = State.Recommend(workout, item);
         bool applied = _applied.TryGetValue(item.Id, out Recommendation? accepted);
         Recommendation shown = accepted ?? rec;
@@ -73,7 +83,7 @@
                 }
                 else if (next != null && State.ActiveWorkout == null)
                 {
-                    <button class="small primary" @onclick="() => ApplyAsync(workout.Id, item.Id, rec, next)">Принять</button>
+                    <ActionButton Class="small primary" OnClick="() => ApplyAsync(workout.Id, item.Id, rec, next)">Принять</ActionButton>
                 }
             </div>
         </div>
@@ -83,11 +93,16 @@
 @if (State.Profile.AdaptationWeek.HasValue)
 {
     <div class="panel">
+        @if (Adaptation.CanAdvance(State.Profile.AdaptationWeek.Value, State.Profile.AdaptationWeekStartedAt,
+            DateTimeOffset.UtcNow, State.History.Count(w => w.CompletedAt >= State.Profile.AdaptationWeekStartedAt), !workout.Sets.Any(s => s.Pain)))
+        {
+            <p>Если восстановились, можно перейти к следующей неделе.</p>
+        }
         <h2>Фаза адаптации · неделя @State.Profile.AdaptationWeek</h2>
         <p class="muted">При нормальном восстановлении и выполнении недельного плана можно перейти на следующий этап.</p>
         <div class="actions">
-            <button @onclick="RepeatAdaptationAsync">Повторить эту неделю</button>
-            <button class="primary" @onclick="AdvanceAdaptationAsync">Перейти к следующей неделе</button>
+            <ActionButton Confirm="Начать неделю заново?" OnClick="RepeatAdaptationAsync">Повторить эту неделю</ActionButton>
+            <ActionButton Confirm="Перейти к следующей неделе?" Class="primary" OnClick="AdvanceAdaptationAsync">Перейти к следующей неделе</ActionButton>
         </div>
     </div>
 }
@@ -105,12 +120,12 @@ else if (State.Training.Mesocycle is { } meso)
             <p class="muted">При хорошем восстановлении перейдите к следующей неделе или запустите разгрузочную неделю раньше.</p>
         }
         <div class="actions">
-            <button class="primary" @onclick="() => State.AdvanceMesocycleWeekAsync()">
+            <ActionButton Confirm="Перейти к следующей неделе?" Class="primary" OnClick="() => State.AdvanceMesocycleWeekAsync()">
                 @(meso.IsDeloadWeek ? "Начать новый мезоцикл" : "Перейти к следующей неделе")
-            </button>
+            </ActionButton>
             @if (!meso.IsDeloadWeek)
             {
-                <button @onclick="() => State.StartEarlyDeloadAsync()">Начать делоуд раньше</button>
+                <ActionButton Confirm="Начать разгрузку раньше?" OnClick="() => State.StartEarlyDeloadAsync()">Начать делоуд раньше</ActionButton>
             }
         </div>
     </div>
@@ -120,7 +135,8 @@ else if (State.Training.Mesocycle is { } meso)
     <label>Комментарий к тренировке
         <textarea rows="2" @bind="_notes" placeholder="Как прошло занятие, самочувствие..."></textarea>
     </label>
-    <button class="small" @onclick="SaveNotesAsync">Сохранить комментарий</button>
+    <p role="status">@_feedback</p>
+    <ActionButton Class="small" OnClick="SaveNotesAsync">Сохранить комментарий</ActionButton>
 </div>
 
 <div class="actions">
@@ -134,6 +150,7 @@ else if (State.Training.Mesocycle is { } meso)
 @code {
     private readonly Dictionary<Guid, Recommendation> _applied = new();
     private bool _applyError;
+    private string? _feedback;
     private string _notes = "";
     private bool _showAnalysis;
 
@@ -159,11 +176,13 @@ else if (State.Training.Mesocycle is { } meso)
     {
         if (State.LastCompleted == null) { return; }
         await State.SaveWorkoutNotesAsync(State.LastCompleted.Id, _notes);
+        _feedback = "Комментарий сохранён.";
     }
 
     private async Task RepeatAdaptationAsync()
     {
         await State.SaveProfileAsync(State.Profile with { AdaptationWeekStartedAt = DateTimeOffset.UtcNow });
+        _feedback = "Неделя адаптации началась заново.";
     }
 
     private async Task AdvanceAdaptationAsync()

@@ -7,6 +7,28 @@ public sealed class SqliteRepositoryTests : IDisposable
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"sport-test-{Guid.NewGuid():N}.db");
 
     [Fact]
+    public async Task EditingDiaryEntriesPreservesIdentityAndDateAsync()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        await repo.InitializeAsync();
+        DateTimeOffset at = DateTimeOffset.UtcNow.AddDays(-1);
+        MeasurementInput mass = new(Guid.NewGuid(), at, 75m, null);
+        CardioInput run = new(Guid.NewGuid(), at, "Бег", 20, null, null);
+        NutritionInput meal = new(Guid.NewGuid(), at, 500, null, null, null, null, null, null);
+        await repo.AddMeasurementAsync(mass);
+        await repo.AddCardioAsync(run);
+        await repo.AddNutritionAsync(meal);
+
+        await repo.AddMeasurementAsync(mass with { Waist = 85m });
+        await repo.AddCardioAsync(run with { Minutes = 25 });
+        await repo.AddNutritionAsync(meal with { Calories = 600 });
+
+        Assert.Equal(mass with { Waist = 85m }, Assert.Single(await repo.GetMeasurementsAsync()));
+        Assert.Equal(run with { Minutes = 25 }, Assert.Single(await repo.GetCardioAsync()));
+        Assert.Equal(meal with { Calories = 600 }, Assert.Single(await repo.GetNutritionAsync()));
+    }
+
+    [Fact]
     public async Task FullLifecycleWorksOfflineInSqlite()
     {
         SqliteSportRepository repo = new(_dbPath);
@@ -62,7 +84,9 @@ public sealed class SqliteRepositoryTests : IDisposable
         PoolExercise exercise = Assert.Single(initial.Exercises, e => e.Key == "bench_press");
         Assert.Equal(60m, exercise.StartWeight);
         Assert.Equal("lb", exercise.LoadUnit);
-        Assert.Equal(new[] { 12, 10, 8 }, exercise.RepsByStage);
+        Assert.Equal(TrainingProgression.DOUBLE, exercise.Mode);
+        Assert.Equal(8, exercise.MinReps);
+        Assert.Equal(12, exercise.MaxReps);
         Assert.Equal(program.Workouts.Count, initial.Workouts.Count);
         Assert.Contains(initial.Exercises, e => e.Name == "Разгибания на трицепс");
         WorkoutDocument migrated = Assert.IsType<WorkoutDocument>(await repo.GetActiveWorkoutAsync());
@@ -70,7 +94,7 @@ public sealed class SqliteRepositoryTests : IDisposable
         Assert.Equal(60m, Assert.Single(migrated.Sets).Weight);
         Assert.Equal(exercise.Key, TrainingMigration.HistoryKey(migrated, migrated.Plan.Exercises.Find(e => e.Id == bench.Id)!));
 
-        ExerciseProgress accepted = new(Revision: 1, Stage: 1);
+        ExerciseProgress accepted = new(Revision: 1, WorkingWeight: 62.5m);
         TrainingLibrary updated = initial with { Progress = new() { [exercise.Key] = accepted } };
         Assert.True(await repo.TrySaveTrainingLibraryAsync(updated));
         Assert.False(await repo.TrySaveTrainingLibraryAsync(initial));
@@ -155,6 +179,77 @@ CREATE TABLE sets (
             [], new());
         SportBackup invalidBackup = new(2, DateTimeOffset.UtcNow, null, [], [], [], [], [], [], invalidDouble);
         await Assert.ThrowsAsync<InvalidDataException>(() => repo.ImportBackupAsync(invalidBackup));
+    }
+
+    [Fact]
+    public async Task LegacyPoundsMigrateOnceForLocalDataAndBackupsAsync()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        await repo.InitializeAsync();
+        ProfileInput legacy = new("Иван", 30, null, 200m, "Сила", "UTC", Units: "lb");
+        MeasurementInput item = new(Guid.NewGuid(), DateTimeOffset.UtcNow, 210m, null);
+        await repo.AddMeasurementAsync(item);
+        await using (Microsoft.Data.Sqlite.SqliteConnection connection = new($"Data Source={_dbPath}"))
+        {
+            await connection.OpenAsync();
+            await using Microsoft.Data.Sqlite.SqliteCommand insert = connection.CreateCommand();
+            insert.CommandText = "INSERT INTO profile VALUES(1, 0, @json)";
+            insert.Parameters.AddWithValue("@json", System.Text.Json.JsonSerializer.Serialize(legacy));
+            await insert.ExecuteNonQueryAsync();
+        }
+        await repo.InitializeAsync();
+        await repo.InitializeAsync();
+        SportBackup migrated = await repo.ExportBackupAsync();
+        Assert.True(migrated.Profile!.BodyMassInKg);
+        Assert.Equal(90.718474m, migrated.Profile.Weight);
+        Assert.Equal(95.2543977m, Assert.Single(migrated.Measurements).Weight);
+        await repo.ImportBackupAsync(migrated with { Profile = legacy, Measurements = [item] });
+        await repo.ImportBackupAsync(await repo.ExportBackupAsync());
+        Assert.Equal(90.718474m, (await repo.GetProfileAsync()).Weight);
+        Assert.Equal(95.2543977m, Assert.Single(await repo.GetMeasurementsAsync()).Weight);
+    }
+
+    [Fact]
+    public async Task RejectsInvalidTrainingWithoutReplacingLocalDataAsync()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        await repo.InitializeAsync();
+        SportBackup empty = await repo.ExportBackupAsync();
+        await repo.AddMeasurementAsync(new(Guid.NewGuid(), DateTimeOffset.UtcNow, 70m, null));
+        TrainingLibrary library = empty.Training!;
+        TrainingLibrary[] invalid =
+        [
+            library with { Mesocycle = new(WorkingWeeks: 0) },
+            library with { Mesocycle = new(CurrentWeek: 6) },
+            library with { Mesocycle = new(DeloadWeightFactor: 1.1m) },
+            library with { Mesocycle = new(DeloadSetFactor: 0m) },
+            library with { Exercises = [new("press", "Жим", 0, 60, RepsByStage: [10])] },
+            library with { Exercises = [new("press", "Жим", 2, 60, RepsByStage: [-1])] }
+        ];
+        foreach (TrainingLibrary training in invalid)
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => repo.ImportBackupAsync(empty with { Training = training }));
+        }
+        Assert.Single(await repo.GetMeasurementsAsync());
+    }
+
+    [Fact]
+    public async Task WorkoutDeletionCascadesAfterReopeningDatabaseAsync()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        await repo.InitializeAsync();
+        ExercisePlan exercise = new(Guid.NewGuid(), "Жим", 3, 8, 12, 60, 2.5m, 120, CanonicalKey: "press");
+        WorkoutDocument workout = new(Guid.NewGuid(), Guid.Empty, 0, new WorkoutPlan(Guid.NewGuid(), "Сила", [exercise]),
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            [new SetInput(Guid.NewGuid(), exercise.Id, 60, 10, false, false, false)], 1);
+        await repo.SaveWorkoutAsync(workout);
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        await repo.DeleteWorkoutAsync(workout.Id);
+        await using Microsoft.Data.Sqlite.SqliteConnection connection = new($"Data Source={_dbPath}");
+        await connection.OpenAsync();
+        await using Microsoft.Data.Sqlite.SqliteCommand count = connection.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM sets";
+        Assert.Equal(0L, await count.ExecuteScalarAsync());
     }
 
     public void Dispose()

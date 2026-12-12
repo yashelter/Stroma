@@ -24,5 +24,18 @@ public static class TrainingTargetText
         _ => $"{value:0.##} {Unit(unit)}"
     };
 
-    public static string Unit(string unit) => unit == "lb" ? "фунт." : "кг";
+    public static string Set(SetInput set, string? mode, string unit) => mode switch
+    {
+        TrainingProgression.DURATION => $"{set.DurationSeconds} с",
+        TrainingProgression.DISTANCE => $"{set.Distance} м",
+        _ => $"{Weight(set.Weight, unit)} × {set.Reps}"
+    };
+
+    public static string Unit(string unit) => unit switch
+    {
+        "lb" => "фунт.",
+        "time" => "с",
+        "bodyweight" => "доп. кг",
+        _ => "кг"
+    };
 }

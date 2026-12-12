@@ -7,29 +7,35 @@ public static class ProgressAnalytics
     private const decimal KILOGRAMS_PER_POUND = 0.45359237m;
     private static readonly Regex MuscleGroupSplitter = new(@"\s*(?:,|\bи\b)\s*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    public static decimal ConvertMass(decimal weight, string from, string to) => (from, to) switch
+    {
+        ("lb", "kg") => weight * KILOGRAMS_PER_POUND,
+        ("kg", "lb") => weight / KILOGRAMS_PER_POUND,
+        _ => weight
+    };
+
+    public static decimal? ConvertMass(decimal? weight, string from, string to) =>
+        weight.HasValue ? ConvertMass(weight.Value, from, to) : null;
+
     public static decimal WeightIn(WorkoutDocument workout, SetInput set, string unit)
     {
         ExercisePlan? plan = workout.Plan.Exercises.Find(e => e.Id == set.ExerciseId);
-        if (plan?.ProgressRevision.HasValue != true)
-        {
-            return set.Weight;
-        }
-        if (plan.LoadUnit == "lb" && unit == "kg")
-        {
-            return set.Weight * KILOGRAMS_PER_POUND;
-        }
-        return plan.LoadUnit != "lb" && unit == "lb" ? set.Weight / KILOGRAMS_PER_POUND : set.Weight;
+        return plan?.ProgressRevision.HasValue == true ? ConvertMass(set.Weight, plan.LoadUnit, unit) : set.Weight;
     }
 
-    public static decimal WorkingVolume(WorkoutDocument workout, string unit) =>
-        workout.Sets.Where(s => !s.Warmup).Sum(s => WeightIn(workout, s, unit) * s.Reps);
+    public static decimal WorkingVolume(WorkoutDocument workout, string unit)
+    {
+        HashSet<Guid> paired = workout.Plan.Exercises.Where(e => e.PerDumbbell).Select(e => e.Id).ToHashSet();
+        return workout.Sets.Where(s => !s.Warmup)
+            .Sum(s => WeightIn(workout, s, unit) * s.Reps * (paired.Contains(s.ExerciseId) ? 2 : 1));
+    }
 
-    public static IReadOnlyList<ChartPoint> Measurements(IReadOnlyCollection<MeasurementInput> measurements, bool weight, DateTime from, DateTime to)
+    public static IReadOnlyList<ChartPoint> Measurements(IReadOnlyCollection<MeasurementInput> measurements, bool weight, DateTime from, DateTime to, string unit = "kg")
     {
         return measurements.Where(item => item.At.ToLocalTime().Date >= from.Date && item.At.ToLocalTime().Date <= to.Date)
             .OrderBy(item => item.At)
             .Where(item => (weight ? item.Weight : item.Waist).HasValue)
-            .Select(item => new ChartPoint(item.At, (weight ? item.Weight : item.Waist)!.Value))
+            .Select(item => new ChartPoint(item.At, (weight ? ConvertMass(item.Weight, "kg", unit) : item.Waist)!.Value))
             .ToList();
     }
 
@@ -58,7 +64,7 @@ public static class ProgressAnalytics
         return Math.Round(minutes * 100m / distanceMeters.Value, 2);
     }
 
-    public static IReadOnlyList<ChartPoint> RollingWeight(IReadOnlyCollection<MeasurementInput> measurements, DateTime from, DateTime to)
+    public static IReadOnlyList<ChartPoint> RollingWeight(IReadOnlyCollection<MeasurementInput> measurements, DateTime from, DateTime to, string unit = "kg")
     {
         List<(DateTime Day, decimal Weight)> daily = measurements.Where(item => item.Weight.HasValue)
             .GroupBy(item => item.At.ToLocalTime().Date)
@@ -71,10 +77,13 @@ public static class ProgressAnalytics
             if (day < from.Date || day > to.Date) { continue; }
             DateTime start = day.AddDays(-Math.Min(6, (day - DateTime.MinValue).Days));
             decimal average = daily.Where(item => item.Day >= start && item.Day <= day).Average(item => item.Weight);
-            result.Add(new(new DateTimeOffset(day), average));
+            result.Add(new(CalendarPoint(day), ConvertMass(average, "kg", unit)));
         }
         return result;
     }
+
+    private static DateTimeOffset CalendarPoint(DateTime day) =>
+        new(DateTime.SpecifyKind(day, DateTimeKind.Unspecified), TimeZoneInfo.Local.GetUtcOffset(day));
 
     public static IReadOnlyList<ChartPoint> WeeklyWorkingVolume(IReadOnlyCollection<WorkoutDocument> workouts, DateTime from, DateTime to, string unit = "kg")
     {
@@ -85,7 +94,7 @@ public static class ProgressAnalytics
             .GroupBy(workout => { DateTime date = workout.StartedAt.ToLocalTime().Date; return date.AddDays(-Math.Min(((int)date.DayOfWeek + 6) % 7, (date - DateTime.MinValue).Days)); })
             .Where(group => group.Key >= firstWeek && group.Key <= lastWeek)
             .OrderBy(group => group.Key)
-            .Select(group => new ChartPoint(new DateTimeOffset(group.Key), group.Sum(workout => WorkingVolume(workout, unit))))
+            .Select(group => new ChartPoint(CalendarPoint(group.Key), group.Sum(workout => WorkingVolume(workout, unit))))
             .ToList();
     }
 
@@ -132,9 +141,9 @@ public static class ProgressAnalytics
             {
                 ExercisePlan? plan = workout.Plan.Exercises.FirstOrDefault(e => e.Id == byEx.Key);
                 if (plan == null) { continue; }
-                ExerciseInfo info = ExerciseCatalog.Find(plan.Name, customExercises);
+                ExerciseInfo info = ExerciseCatalog.Find(plan.Name, customExercises, plan.CanonicalKey);
                 int setCount = byEx.Count();
-                Add(info.Muscles, setCount, direct: true);
+                Add(string.IsNullOrWhiteSpace(plan.Muscles) ? info.Muscles : plan.Muscles, setCount, direct: true);
                 Add(info.SecondaryMuscles, setCount, direct: false);
             }
         }
@@ -191,49 +200,61 @@ public static class ProgressAnalytics
         IReadOnlyCollection<MeasurementInput> measurements,
         IReadOnlyCollection<NutritionInput> nutrition)
     {
-        List<NutritionInput> validNutrition = nutrition.Where(n => n.Calories is > 0).OrderBy(n => n.At).ToList();
-        List<MeasurementInput> validWeights = measurements.Where(m => m.Weight is > 0).OrderBy(m => m.At).ToList();
+        const int WINDOW_DAYS = 28;
+        const int MIN_CALORIE_DAYS = 10;
+        const int MIN_WEIGHT_DAYS = 4;
+        const int MIN_SPAN = 14;
+        const int DAYS_PER_WEEK = 7;
+        const decimal MAINTENANCE_TOLERANCE = 0.15m;
+        const decimal LOSS_THRESHOLD = -0.1m;
+        const decimal GAIN_THRESHOLD = 0.05m;
+        const decimal MAX_GAIN = 0.5m;
+        const int STANDARD_CHANGE = 150;
+        const int SMALL_CHANGE = 100;
+        const int LOWER_LIMIT = 1200;
 
-        if (validNutrition.Count < 10 || validWeights.Count < 4)
+        DateTime end = measurements.Where(m => m.Weight > 0).Select(m => m.At.LocalDateTime.Date)
+            .Concat(nutrition.Where(n => n.Calories > 0).Select(n => n.At.LocalDateTime.Date))
+            .DefaultIfEmpty().Max();
+        DateTime start = end.AddDays(-Math.Min(WINDOW_DAYS - 1, (end - DateTime.MinValue).Days));
+        List<decimal> dailyCalories = nutrition.Where(n => n.Calories > 0 && n.At.LocalDateTime.Date >= start)
+            .GroupBy(n => n.At.LocalDateTime.Date)
+            .Select(day => day.Sum(n => (decimal)n.Calories!.Value)).ToList();
+        List<MeasurementInput> weights = measurements.Where(m => m.Weight > 0 && m.At.LocalDateTime.Date >= start).ToList();
+        IReadOnlyList<ChartPoint> rolling = RollingWeight(weights, start, end);
+        if (dailyCalories.Count < MIN_CALORIE_DAYS || rolling.Count < MIN_WEIGHT_DAYS)
         {
-            return new(false, null, "Недостаточно данных: нужно минимум 10 записей калорийности и 4 взвешивания за 2+ недели.");
+            return new(false, null, "За последние 28 дней нужны хотя бы 10 дней с калориями и 4 дня со взвешиваниями.");
         }
 
-        DateTimeOffset firstDay = validWeights.First().At;
-        DateTimeOffset lastDay = validWeights.Last().At;
-        if ((lastDay - firstDay).TotalDays < 14)
+        int days = (rolling[^1].At.Date - rolling[0].At.Date).Days;
+        if (days < MIN_SPAN)
         {
-            return new(false, null, "Период наблюдений меньше 14 дней — ранняя корректировка не рекомендуется.");
+            return new(false, null, "Между первым и последним взвешиванием должно пройти не меньше 14 дней.");
         }
 
-        decimal avgCalories = (decimal)validNutrition.TakeLast(14).Average(n => n.Calories!.Value);
-        IReadOnlyList<ChartPoint> rolling = RollingWeight(validWeights, firstDay.LocalDateTime.Date, lastDay.LocalDateTime.Date);
-        if (rolling.Count < 2)
-        {
-            return new(false, null, "Недостаточно точек скользящего среднего веса.");
-        }
-
-        decimal weightDeltaPerWeek = (rolling[^1].Value - rolling[0].Value) / Math.Max(1m, (decimal)(lastDay - firstDay).TotalDays / 7m);
+        decimal avgCalories = dailyCalories.Average();
+        decimal change = (rolling[^1].Value - rolling[0].Value) * DAYS_PER_WEEK / days;
         string goal = (profile?.Goal ?? "").ToLowerInvariant();
         int currentTarget = profile?.TargetCalories ?? (int)Math.Round(avgCalories);
-
-        if (goal.Contains("похуд") || goal.Contains("сушк") || goal.Contains("композ"))
+        int adjustment;
+        if (goal.Contains("похуд") || goal.Contains("сушк") || goal.Contains("композ") || goal.Contains("сниж"))
         {
-            if (weightDeltaPerWeek > -0.1m)
-            {
-                return new(true, Math.Max(1200, currentTarget - 150), $"Средний вес меняется медленно ({weightDeltaPerWeek:+0.00;-0.00;0} кг/нед) при ~{avgCalories:0} ккал. Можно снизить цель на 150 ккал.");
-            }
-            return new(true, currentTarget, $"Темп снижения веса оптимальный ({weightDeltaPerWeek:0.00} кг/нед). Менять калорийность не нужно.");
+            adjustment = change > LOSS_THRESHOLD ? -STANDARD_CHANGE : 0;
+        }
+        else if (goal.Contains("набор") || goal.Contains("гипертроф"))
+        {
+            adjustment = change < GAIN_THRESHOLD ? STANDARD_CHANGE : change > MAX_GAIN ? -SMALL_CHANGE : 0;
+        }
+        else
+        {
+            adjustment = Math.Abs(change) <= MAINTENANCE_TOLERANCE ? 0 : -Math.Sign(change) * SMALL_CHANGE;
         }
 
-        if (weightDeltaPerWeek < 0.05m)
-        {
-            return new(true, currentTarget + 150, $"Средний вес не растёт ({weightDeltaPerWeek:+0.00;-0.00;0} кг/нед) при ~{avgCalories:0} ккал. Можно добавить 150 ккал.");
-        }
-        if (weightDeltaPerWeek > 0.5m)
-        {
-            return new(true, Math.Max(1500, currentTarget - 100), $"Вес растёт слишком быстро ({weightDeltaPerWeek:+0.00} кг/нед). Рекомендуем умеренное снижение на 100 ккал.");
-        }
-        return new(true, currentTarget, $"Темп набора оптимальный ({weightDeltaPerWeek:+0.00} кг/нед). Текущая калорийность подходит.");
+        int target = adjustment < 0 ? Math.Min(currentTarget, Math.Max(LOWER_LIMIT, currentTarget + adjustment)) : currentTarget + adjustment;
+        string unit = profile?.Units ?? "kg";
+        string unitLabel = unit == "lb" ? "фунт." : "кг";
+        string action = target == currentTarget ? "Оставьте текущую цель." : $"Можно изменить цель до {target} ккал.";
+        return new(true, target, $"Изменение веса {ConvertMass(change, "kg", unit):+0.00;-0.00;0} {unitLabel}/нед при среднем питании {avgCalories:0} ккал. {action}");
     }
 }

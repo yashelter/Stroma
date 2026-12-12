@@ -20,13 +20,26 @@ else
 @code {
     [Parameter] public IReadOnlyList<ChartPoint> Values { get; set; } = Array.Empty<ChartPoint>();
     private int _selected;
-    private int BarWidth => Math.Max(10, Math.Min(34, 240 / Math.Max(1, Values.Count)));
-    private int X(int index) => 12 + index * (BarWidth + 8);
+    private ChartPoint[] _previous = [];
+
+    protected override void OnParametersSet()
+    {
+        if (!_previous.SequenceEqual(Values))
+        {
+            _previous = Values.ToArray();
+            _selected = Values.Count - 1;
+        }
+    }
+    [Parameter] public string Unit { get; set; } = "kg";
+    private const double PLOT_WIDTH = 276;
+    private double Slot => PLOT_WIDTH / Values.Count;
+    private string BarWidth => Math.Min(34, Slot * 0.8).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private string X(int index) => (12 + index * Slot).ToString(System.Globalization.CultureInfo.InvariantCulture);
     private int Height(int index)
     {
         decimal max = Math.Max(1m, Values.Max(x => x.Value));
         return Math.Max(4, (int)(Values[index].Value / max * 95));
     }
     private int Y(int index) => 112 - Height(index);
-    private string BarLabel(int index) => $"с {Values[index].At.ToLocalTime():dd.MM}: {Values[index].Value:0.##} кг";
+    private string BarLabel(int index) => $"с {Values[index].At.ToLocalTime():dd.MM}: {Values[index].Value:0.##} {TrainingTargetText.Unit(Unit)}";
 }

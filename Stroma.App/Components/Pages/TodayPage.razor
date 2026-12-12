@@ -21,12 +21,12 @@
                     <span>Мезоцикл @meso.Number · Неделя @meso.CurrentWeek из @meso.WorkingWeeks · цель RIR @MesocycleEngine.TargetRir(meso)</span>
                 }
                 <div class="actions" style="margin:0;">
-                    <button class="small primary" @onclick="() => State.AdvanceMesocycleWeekAsync()">Следующая неделя</button>
+                    <ActionButton Confirm="Перейти к следующей неделе?" Class="small primary" OnClick="() => State.AdvanceMesocycleWeekAsync()">Следующая неделя</ActionButton>
                     @if (!meso.IsDeloadWeek)
                     {
-                        <button class="small" @onclick="() => State.StartEarlyDeloadAsync()">Начать делоуд раньше</button>
+                        <ActionButton Confirm="Начать разгрузку раньше?" Class="small" OnClick="() => State.StartEarlyDeloadAsync()">Начать делоуд раньше</ActionButton>
                     }
-                    <button class="small quiet" @onclick="() => State.DisableMesocycleAsync()">Выкл.</button>
+                    <ActionButton Confirm="Отключить мезоцикл?" Class="small quiet" OnClick="() => State.DisableMesocycleAsync()">Выкл.</ActionButton>
                 </div>
             </div>
         </div>
@@ -34,9 +34,25 @@
     else
     {
         <div class="actions" style="margin:.4rem 0;">
-            <button class="small" @onclick="() => State.StartMesocycleAsync(5)">Включить мезоцикл (5+1)</button>
+            <details>
+                <summary>Настроить мезоцикл</summary>
+                <label>Рабочих недель (2–12) <input type="number" @bind="_weeks" /></label>
+                <label>Доля подходов в разгрузку <input type="number" step="any" @bind="_setsFactor" /></label>
+                <label>Доля веса в разгрузку <input type="number" step="any" @bind="_weightFactor" /></label>
+                <ActionButton Disabled="@(_weeks is < 2 or > 12 || _setsFactor is <= 0 or > 1 || _weightFactor is <= 0 or > 1)" OnClick="() => State.StartMesocycleAsync(_weeks, _setsFactor, _weightFactor)">Включить мезоцикл</ActionButton>
+            </details>
         </div>
     }
+}
+
+else
+{
+    <p class="panel">Адаптация · неделя @State.Profile.AdaptationWeek. @(State.Profile.AdaptationWeek switch
+    {
+        1 => "По одному рабочему подходу.",
+        2 or 3 => "До двух рабочих подходов.",
+        _ => "Полный объём без повышения нагрузки."
+    })</p>
 }
 
 @if (State.ActiveWorkout != null)
@@ -53,7 +69,7 @@ else if (State.Training.Exercises.Count == 0)
         <h2>Пул упражнений пуст</h2>
         <div class="actions">
             <button class="primary" @onclick='() => { State.Section = "Упражнения"; State.Notify(); }'>Открыть упражнения</button>
-            <button @onclick="() => State.CreateStarterProgramAsync()">Загрузить шаблоны SPORT</button>
+            <ActionButton OnClick="() => State.CreateStarterProgramAsync()">Загрузить шаблоны Stroma</ActionButton>
         </div>
     </div>
 }
@@ -64,7 +80,7 @@ else
         @if (State.Training.Workouts.Count > 0)
         {
             <label>Шаблон
-                <select @onchange="SelectTemplate">
+                <select value="@State.TodayDraftTemplateId" @onchange="SelectTemplate">
                     <option value="">Своя тренировка</option>
                     @foreach (WorkoutTemplate workout in State.Training.Workouts)
                     {
@@ -91,6 +107,10 @@ else
             <div class="metric-box">
                 <small>Вес (средн. 7 дн.)</small>
                 <strong>@LatestRollingWeightText</strong>
+                @if (State.Measurements.OrderByDescending(m => m.At).FirstOrDefault(m => m.Waist.HasValue)?.Waist is decimal waist)
+                {
+                    <small>Талия @waist см</small>
+                }
             </div>
         }
         @if (ShowMetric("workouts"))
@@ -126,37 +146,45 @@ else
 
 
 <div class="actions">
-    <button @onclick='() => { State.Section = "Плавание"; State.Notify(); }'>Записать плавание</button>
+    <button @onclick='() => { State.Section = "Плавание"; State.Notify(); }'>Записать кардио или плавание</button>
     <button @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
 </div>
 
 <details class="panel">
     <summary>Дата следующей тренировки @State.Profile.NextWorkoutDate?.ToString("dd.MM.yyyy")</summary>
     <div class="actions">
-        <input type="date" aria-label="Дата следующей тренировки" @bind="_scheduleDate" />
-        <button class="small" @onclick="SaveScheduleAsync">Сохранить дату</button>
+        <input type="date" aria-label="Дата следующей тренировки" @bind="_scheduleDate" @bind:after="() => _scheduleSaved = false" />
+        <ActionButton Class="small" OnClick="SaveScheduleAsync">Сохранить дату</ActionButton>
+        @if (_scheduleSaved)
+        {
+            <span class="badge ok">Сохранено</span>
+        }
     </div>
 </details>
 
 <ChatGptAnalysisModal Visible="_showAnalysis" OnClose="() => _showAnalysis = false" />
 
 @code {
-    private List<string> _keys = new();
+    private int _weeks = 5;
+    private decimal _setsFactor = 0.5m, _weightFactor = 0.82m;
+    private List<string> _keys { get => State.TodayDraftKeys; set => State.TodayDraftKeys = value; }
     private WorkoutTemplate? _template;
-    private string _name = "Своя тренировка";
+    private string _name { get => State.TodayDraftName; set => State.TodayDraftName = value; }
     private string? _error;
     private DateTime? _scheduleDate;
     private bool _showAnalysis;
-    private bool _starting;
+    private bool _starting, _scheduleSaved;
 
     protected override void OnInitialized()
     {
+        _template = State.Training.Workouts.Find(w => w.Id == State.TodayDraftTemplateId);
         _scheduleDate = State.Profile.NextWorkoutDate;
     }
 
     private async Task SaveScheduleAsync()
     {
         await State.SaveProfileAsync(State.Profile with { NextWorkoutDate = _scheduleDate });
+        _scheduleSaved = true;
     }
 
     private bool ShowMetric(string key) =>
@@ -169,8 +197,8 @@ else
     {
         get
         {
-            IReadOnlyList<ChartPoint> pts = ProgressAnalytics.RollingWeight(State.Measurements, DateTime.Today.AddDays(-30), DateTime.Today);
-            return pts.Count > 0 ? $"{pts[^1].Value:0.1} {State.Profile.Units}" : "—";
+            IReadOnlyList<ChartPoint> pts = ProgressAnalytics.RollingWeight(State.Measurements, DateTime.Today.AddDays(-30), DateTime.Today, unit: State.Profile.Units);
+            return pts.Count > 0 ? $"{pts[^1].Value:0.#} {TrainingTargetText.Unit(State.Profile.Units)}" : "—";
         }
     }
 
@@ -180,6 +208,7 @@ else
     private void SelectTemplate(ChangeEventArgs args)
     {
         _template = Guid.TryParse(args.Value?.ToString(), out Guid id) ? State.Training.Workouts.Find(w => w.Id == id) : null;
+        State.TodayDraftTemplateId = _template?.Id;
         _keys = _template?.ExerciseKeys.ToList() ?? new();
         _name = _template?.Name ?? "Своя тренировка";
         _error = null;
@@ -187,6 +216,10 @@ else
 
     private async Task StartAsync()
     {
+        if (_starting)
+        {
+            return;
+        }
         _starting = true;
         try
         {

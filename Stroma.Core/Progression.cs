@@ -1,4 +1,6 @@
-namespace Stroma.Core;
+namespace Stroma.Core.Legacy;
+
+// Retained for compatibility with the original ProgramDocument format.
 
 public static class Progression
 {
@@ -50,18 +52,9 @@ public static class Progression
             decimal target = Math.Floor(plan.WaveBaseWeight.Value * plan.WavePercentages[nextIndex] / 100 / plan.Step) * plan.Step;
             return new(target, $"Следующий шаг волны: {plan.WavePercentages[nextIndex]}% базового веса с округлением вниз.", WaveIndex: nextIndex);
         }
-        if (plan.ProgressionMode == "duration")
+        if (plan.ProgressionMode is TrainingProgression.DURATION or TrainingProgression.DISTANCE)
         {
-            if (plan.TargetDurationSeconds is not > 0 || plan.DurationStep <= 0 || working.Any(s => !s.DurationSeconds.HasValue)) { return new(plan.Weight, "Недостаточно данных о длительности."); }
-            if (working.Any(s => s.DurationSeconds < plan.TargetDurationSeconds)) { return new(plan.Weight, "Оставляем длительность: условия повышения пока не выполнены."); }
-            if (plan.TargetDurationSeconds > int.MaxValue - plan.DurationStep) { return new(plan.Weight, "Следующая длительность выходит за допустимый диапазон.", true); }
-            return new(plan.Weight, "Увеличиваем длительность на установленный шаг.", DurationSeconds: plan.TargetDurationSeconds + plan.DurationStep);
-        }
-        if (plan.ProgressionMode == "distance")
-        {
-            if (plan.TargetDistance is not > 0 || plan.DistanceStep <= 0 || working.Any(s => !s.Distance.HasValue)) { return new(plan.Weight, "Недостаточно данных о дистанции."); }
-            if (working.Any(s => s.Distance < plan.TargetDistance)) { return new(plan.Weight, "Оставляем дистанцию: условия повышения пока не выполнены."); }
-            return new(plan.Weight, "Увеличиваем дистанцию на установленный шаг.", Distance: plan.TargetDistance + plan.DistanceStep);
+            return TrainingProgression.RecommendMetric(plan, working);
         }
         if (plan.ProgressionMode is "reps" or "sets")
         {

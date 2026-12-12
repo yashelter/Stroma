@@ -12,11 +12,9 @@ public sealed class RestTimerForegroundService : Service
     public const string ChannelId = "sport_rest_timer";
     public const int NotificationId = 2042;
     public const string ActionStart = "com.stroma.diary.REST_START";
-    public const string ActionStop = "com.stroma.diary.REST_STOP";
     public const string ExtraEndUtcTicks = "end_utc_ticks";
 
     private CancellationTokenSource? _cts;
-    private long _endUtcTicks;
 
     public override IBinder? OnBind(Intent? intent) => null;
 
@@ -24,24 +22,11 @@ public sealed class RestTimerForegroundService : Service
     {
         EnsureChannel();
 
-        if (intent?.Action == ActionStop)
-        {
-            StopTimer();
-            return StartCommandResult.NotSticky;
-        }
-
-        if (intent != null && intent.HasExtra(ExtraEndUtcTicks))
-        {
-            _endUtcTicks = intent.GetLongExtra(ExtraEndUtcTicks, 0);
-        }
-
-        if (_endUtcTicks <= DateTimeOffset.UtcNow.Ticks)
-        {
-            StopTimer();
-            return StartCommandResult.NotSticky;
-        }
-
-        Notification initial = BuildNotification(FormatRemaining(_endUtcTicks));
+        long ticks = intent?.GetLongExtra(ExtraEndUtcTicks, 0) ?? 0;
+        bool valid = ticks > 0 && ticks <= DateTimeOffset.MaxValue.Ticks;
+        DateTimeOffset endUtc = valid ? new DateTimeOffset(ticks, TimeSpan.Zero) : DateTimeOffset.UtcNow;
+        // A foreground start must be acknowledged even when delivery was delayed.
+        Notification initial = BuildNotification(endUtc);
         if (OperatingSystem.IsAndroidVersionAtLeast(34))
         {
             StartForeground(NotificationId, initial, global::Android.Content.PM.ForegroundService.TypeSpecialUse);
@@ -51,31 +36,35 @@ public sealed class RestTimerForegroundService : Service
             StartForeground(NotificationId, initial);
         }
 
-        _cts?.Cancel();
-        _cts = new CancellationTokenSource();
-        _ = RunLoopAsync(_cts.Token);
+        StopCountdown();
+        if (endUtc <= DateTimeOffset.UtcNow)
+        {
+            if (valid)
+            {
+                NotifyFinished();
+            }
+            StopTimer();
+            return StartCommandResult.NotSticky;
+        }
 
-        return StartCommandResult.Sticky;
+        _cts = new CancellationTokenSource();
+        _ = RunLoopAsync(endUtc, _cts.Token);
+
+        return StartCommandResult.NotSticky;
     }
 
-    private async Task RunLoopAsync(CancellationToken ct)
+    private async Task RunLoopAsync(DateTimeOffset endUtc, CancellationToken ct)
     {
         try
         {
-            NotificationManager? mgr = (NotificationManager?)GetSystemService(NotificationService);
-            while (!ct.IsCancellationRequested)
+            TimeSpan remaining = endUtc - DateTimeOffset.UtcNow;
+            if (remaining > TimeSpan.Zero)
             {
-                long remainingTicks = _endUtcTicks - DateTimeOffset.UtcNow.Ticks;
-                if (remainingTicks <= 0)
-                {
-                    NotifyFinished();
-                    StopTimer();
-                    break;
-                }
-
-                mgr?.Notify(NotificationId, BuildNotification(FormatRemaining(_endUtcTicks)));
-                await Task.Delay(1000, ct);
+                await Task.Delay(remaining, ct);
             }
+            ct.ThrowIfCancellationRequested();
+            NotifyFinished();
+            StopTimer();
         }
         catch (System.OperationCanceledException) { }
     }
@@ -115,20 +104,17 @@ public sealed class RestTimerForegroundService : Service
         }
     }
 
-    private void StopTimer()
+    private void StopCountdown()
     {
         _cts?.Cancel();
+        _cts?.Dispose();
         _cts = null;
-        if (OperatingSystem.IsAndroidVersionAtLeast(24))
-        {
-            StopForeground(StopForegroundFlags.Remove);
-        }
-        else
-        {
-#pragma warning disable CA1422
-            StopForeground(true);
-#pragma warning restore CA1422
-        }
+    }
+
+    private void StopTimer()
+    {
+        StopCountdown();
+        StopForeground(StopForegroundFlags.Remove);
         StopSelf();
     }
 
@@ -144,7 +130,7 @@ public sealed class RestTimerForegroundService : Service
         mgr?.CreateNotificationChannel(channel);
     }
 
-    private Notification BuildNotification(string remaining)
+    private Notification BuildNotification(DateTimeOffset endUtc)
     {
         Intent openIntent = new(this, typeof(MainActivity));
         openIntent.SetFlags(ActivityFlags.SingleTop | ActivityFlags.ClearTop);
@@ -154,7 +140,10 @@ public sealed class RestTimerForegroundService : Service
 
         return new NotificationCompat.Builder(this, ChannelId)
             .SetContentTitle("Отдых между подходами")!
-            .SetContentText($"Осталось: {remaining}")!
+            .SetWhen(endUtc.ToUnixTimeMilliseconds())!
+            .SetShowWhen(true)!
+            .SetUsesChronometer(true)!
+            .SetChronometerCountDown(true)!
             .SetSmallIcon(global::Android.Resource.Drawable.IcLockIdleAlarm)!
             .SetOngoing(true)!
             .SetOnlyAlertOnce(true)!
@@ -162,15 +151,9 @@ public sealed class RestTimerForegroundService : Service
             .Build()!;
     }
 
-    private static string FormatRemaining(long endUtcTicks)
-    {
-        double secs = Math.Max(0, Math.Ceiling(TimeSpan.FromTicks(endUtcTicks - DateTimeOffset.UtcNow.Ticks).TotalSeconds));
-        return TimeSpan.FromSeconds(secs).ToString(@"mm\:ss");
-    }
-
     public override void OnDestroy()
     {
-        _cts?.Cancel();
+        StopCountdown();
         base.OnDestroy();
     }
 }

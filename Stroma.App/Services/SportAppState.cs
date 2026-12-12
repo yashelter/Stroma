@@ -4,8 +4,11 @@ using Stroma.Core;
 
 namespace Stroma.App.Services;
 
-public sealed class SportAppState
+public sealed class SportAppState : IDisposable
 {
+    private const string DEFAULT_WORKOUT_NAME = "Своя тренировка";
+    private const int MIN_WORKING_WEEKS = 2;
+    private const int MAX_WORKING_WEEKS = 12;
     private readonly ISportRepository _repo;
     private readonly IRestTimerService _timer;
     private readonly IPlatformBridge _platform;
@@ -16,7 +19,13 @@ public sealed class SportAppState
         _repo = repo;
         _timer = timer;
         _platform = platform;
-        _timer.Completed += () => StateChanged?.Invoke();
+        _timer.Completed += Notify;
+    }
+
+    public void Dispose()
+    {
+        _timer.Completed -= Notify;
+        _workoutGate.Dispose();
     }
 
     public bool IsInitialized { get; private set; }
@@ -27,6 +36,21 @@ public sealed class SportAppState
     public TrainingLibrary Training { get; private set; } = TrainingLibrary.Empty;
     public WorkoutDocument? ActiveWorkout { get; private set; }
     public WorkoutDocument? LastCompleted { get; private set; }
+    public int ActiveExerciseIndex { get; set; }
+    public bool ShowAllExercises { get; set; }
+    public List<string> TodayDraftKeys { get; set; } = new();
+    public string TodayDraftName { get; set; } = DEFAULT_WORKOUT_NAME;
+    public Guid? TodayDraftTemplateId { get; set; }
+
+    private void ResetWorkoutView()
+    {
+        ActiveExerciseIndex = 0;
+        ShowAllExercises = false;
+        TodayDraftKeys = new List<string>();
+        TodayDraftName = DEFAULT_WORKOUT_NAME;
+        TodayDraftTemplateId = null;
+    }
+
     public List<WorkoutDocument> History { get; private set; } = new();
     public List<MeasurementInput> Measurements { get; private set; } = new();
     public List<CardioInput> Cardio { get; private set; } = new();
@@ -74,15 +98,34 @@ public sealed class SportAppState
 
     public async Task SaveProfileAsync(ProfileInput updated, CancellationToken ct = default)
     {
-        ProfileInput saved = updated with { Version = updated.Version + 1 };
-        await _repo.SaveProfileAsync(saved, ct);
-        Profile = saved;
-        Notify();
+        await _workoutGate.WaitAsync(ct);
+        try
+        {
+            ProfileInput saved = updated with { Version = Profile.Version + 1, BodyMassInKg = true };
+            bool firstMeasurement = !Profile.OnboardingCompleted && saved.OnboardingCompleted &&
+                Measurements.Count == 0 && (saved.Weight.HasValue || saved.Waist.HasValue);
+            if (firstMeasurement)
+            {
+                MeasurementInput measurement = new(Guid.NewGuid(), DateTimeOffset.UtcNow, saved.Weight, saved.Waist);
+                await _repo.SaveInitialProfileAsync(saved, measurement, ct);
+                Measurements.Add(measurement);
+            }
+            else
+            {
+                await _repo.SaveProfileAsync(saved, ct);
+            }
+            Profile = saved;
+            Notify();
+        }
+        finally
+        {
+            _workoutGate.Release();
+        }
     }
 
-    public async Task SetThemeAsync(string theme)
+    public async Task SetThemeAsync(string theme, CancellationToken ct = default)
     {
-        await SaveProfileAsync(Profile with { Theme = theme });
+        await SaveProfileAsync(Profile with { Theme = theme }, ct);
     }
 
     public async Task CreateStarterProgramAsync(CancellationToken ct = default)
@@ -102,11 +145,48 @@ public sealed class SportAppState
 
     public async Task<bool> SaveTrainingAsync(TrainingLibrary next, CancellationToken ct = default)
     {
-        bool saved = await _repo.TrySaveTrainingLibraryAsync(next, ct);
-        Training = await _repo.GetTrainingLibraryAsync(ct);
-        StatusMessage = saved ? "" : "Данные изменились. Проверьте текущие значения и повторите.";
-        Notify();
-        return saved;
+        await _workoutGate.WaitAsync(ct);
+        try
+        {
+            bool saved = await _repo.TrySaveTrainingLibraryAsync(next, ct);
+            Training = await _repo.GetTrainingLibraryAsync(ct);
+            StatusMessage = saved ? "" : "Данные изменились. Проверьте текущие значения и повторите.";
+            Notify();
+            return saved;
+        }
+        finally
+        {
+            _workoutGate.Release();
+        }
+    }
+
+    public async Task<bool> DeleteExerciseAsync(string key, bool removeFromTemplates, CancellationToken ct = default)
+    {
+        if (!Training.Exercises.Any(e => e.Key == key) ||
+            !removeFromTemplates && Training.Workouts.Any(w => w.ExerciseKeys.Contains(key)))
+        {
+            return false;
+        }
+        Dictionary<string, ExerciseProgress> progress = new(Training.Progress);
+        progress.Remove(key);
+        TrainingLibrary next = Training with
+        {
+            Exercises = Training.Exercises.Where(e => e.Key != key).ToList(),
+            Progress = progress,
+            Workouts = Training.Workouts
+                .Where(w => w.ExerciseKeys.Count != 1 || w.ExerciseKeys[0] != key)
+                .Select(w => w with { ExerciseKeys = w.ExerciseKeys.Where(k => k != key).ToList() }).ToList()
+        };
+        if (!await SaveTrainingAsync(next, ct))
+        {
+            return false;
+        }
+        TodayDraftKeys.Remove(key);
+        if (!Training.Workouts.Any(w => w.Id == TodayDraftTemplateId))
+        {
+            TodayDraftTemplateId = null;
+        }
+        return true;
     }
 
     public async Task<string?> StartWorkoutAsync(
@@ -143,7 +223,7 @@ public sealed class SportAppState
             MesocycleState? meso = adapting ? null : Training.Mesocycle;
             WorkoutPlan rawPlan = new(
                 template?.Id ?? Guid.NewGuid(),
-                string.IsNullOrWhiteSpace(name) ? "Своя тренировка" : name.Trim(),
+                string.IsNullOrWhiteSpace(name) ? DEFAULT_WORKOUT_NAME : name.Trim(),
                 exercises,
                 template?.Notes);
             WorkoutPlan plan = adapting
@@ -163,6 +243,7 @@ public sealed class SportAppState
                 MesocycleWeek: meso?.CurrentWeek,
                 TargetRir: meso == null ? null : MesocycleEngine.TargetRir(meso));
             await _repo.SaveWorkoutAsync(workout, ct);
+            ResetWorkoutView();
             ActiveWorkout = workout;
             Section = "Тренировка";
             Notify();
@@ -179,11 +260,17 @@ public sealed class SportAppState
         exercise.StartWeight <= 0 &&
         exercise.LoadUnit != "bodyweight";
 
-    public async Task<bool> StartMesocycleAsync(int workingWeeks = 5, CancellationToken ct = default)
+    public async Task<bool> StartMesocycleAsync(int workingWeeks = 5, decimal deloadSetFactor = 0.5m,
+        decimal deloadWeightFactor = 0.82m, CancellationToken ct = default)
     {
-        int weeks = Math.Clamp(workingWeeks, 2, 12);
+        if (deloadSetFactor is <= 0 or > 1 || deloadWeightFactor is <= 0 or > 1)
+        {
+            return false;
+        }
+        int weeks = Math.Clamp(workingWeeks, MIN_WORKING_WEEKS, MAX_WORKING_WEEKS);
         int nextNumber = Training.Mesocycle == null ? 1 : Training.Mesocycle.Number + 1;
-        MesocycleState next = new(Number: nextNumber, WorkingWeeks: weeks, CurrentWeek: 1, IsDeloadWeek: false, WeekStartedAt: DateTimeOffset.UtcNow);
+        MesocycleState next = new(Number: nextNumber, WorkingWeeks: weeks,
+            DeloadSetFactor: deloadSetFactor, DeloadWeightFactor: deloadWeightFactor, WeekStartedAt: DateTimeOffset.UtcNow);
         return await SaveTrainingAsync(Training with { Mesocycle = next }, ct);
     }
 
@@ -234,11 +321,21 @@ public sealed class SportAppState
         try
         {
             WorkoutDocument? target = ActiveWorkout?.Id == workoutId ? ActiveWorkout : History.FirstOrDefault(w => w.Id == workoutId);
-            if (target == null) { return; }
+            if (target == null || !target.Sets.Any(s => s.Id == set.Id && s.ExerciseId == set.ExerciseId))
+            {
+                return;
+            }
             ExercisePlan? plan = target.Plan.Exercises.Find(e => e.Id == set.ExerciseId);
             string? key = plan != null ? TrainingMigration.HistoryKey(target, plan, Training.LegacyKeys) : null;
             await _repo.UpsertSetAsync(workoutId, set with { Version = set.Version + 1 }, key, ct: ct);
-            await ReloadAllAsync(ct);
+            if (ActiveWorkout?.Id == workoutId)
+            {
+                ActiveWorkout = await _repo.GetWorkoutByIdAsync(workoutId, ct);
+            }
+            else
+            {
+                await ReloadAllAsync(ct);
+            }
             Notify();
         }
         finally
@@ -284,11 +381,10 @@ public sealed class SportAppState
             WorkoutPlan plan = active.Plan;
             if (replacementKey == null)
             {
-                if (skipped.Contains(exerciseId))
+                if (!skipped.Remove(exerciseId))
                 {
-                    return true;
+                    skipped.Add(exerciseId);
                 }
-                skipped.Add(exerciseId);
             }
             else
             {
@@ -299,9 +395,12 @@ public sealed class SportAppState
                     return false;
                 }
                 ExercisePlan resolved = TrainingProgression.Resolve(replacement, Training.ProgressFor(replacementKey));
-                ExercisePlan adapted = Profile.AdaptationWeek is >= 1 and <= 4
+                MesocycleState? deload = active.IsDeload
+                    ? (Training.Mesocycle ?? new MesocycleState()) with { IsDeloadWeek = true }
+                    : null;
+                ExercisePlan adapted = !active.IsDeload && Profile.AdaptationWeek is >= 1 and <= 4
                     ? Adaptation.Apply(resolved, Profile.AdaptationWeek)
-                    : MesocycleEngine.Apply(resolved, active.IsDeload ? (Training.Mesocycle ?? new MesocycleState(IsDeloadWeek: true)) : Training.Mesocycle);
+                    : MesocycleEngine.Apply(resolved, deload);
                 plan = active.Plan with { Exercises = active.Plan.Exercises.Select(e => e.Id == exerciseId ? adapted : e).ToList() };
                 skipped.Remove(exerciseId);
             }
@@ -359,6 +458,7 @@ public sealed class SportAppState
             };
             await _repo.SaveWorkoutAsync(completed, ct);
 
+            ResetWorkoutView();
             LastCompleted = completed;
             ActiveWorkout = null;
             History = (await _repo.GetWorkoutHistoryAsync(ct)).ToList();
@@ -372,8 +472,58 @@ public sealed class SportAppState
         }
     }
 
+    public async Task DiscardActiveWorkoutAsync(CancellationToken ct = default)
+    {
+        await _workoutGate.WaitAsync(ct);
+        try
+        {
+            if (ActiveWorkout == null)
+            {
+                return;
+            }
+            await _repo.DiscardActiveWorkoutAsync(ct);
+            _timer.Skip();
+            History.RemoveAll(w => w.Id == ActiveWorkout.Id);
+            ActiveWorkout = null;
+            ResetWorkoutView();
+            Section = "Сегодня";
+            Notify();
+        }
+        finally
+        {
+            _workoutGate.Release();
+        }
+    }
+
+    public async Task DeleteWorkoutAsync(Guid workoutId, CancellationToken ct = default)
+    {
+        await _workoutGate.WaitAsync(ct);
+        try
+        {
+            if (ActiveWorkout?.Id == workoutId)
+            {
+                return;
+            }
+            await _repo.DeleteWorkoutAsync(workoutId, ct);
+            History.RemoveAll(w => w.Id == workoutId);
+            if (LastCompleted?.Id == workoutId)
+            {
+                LastCompleted = null;
+            }
+            Notify();
+        }
+        finally
+        {
+            _workoutGate.Release();
+        }
+    }
+
     public (Recommendation Recommendation, ExerciseProgress? Next) Recommend(WorkoutDocument workout, ExercisePlan plan)
     {
+        if (workout.AcceptedExerciseIds?.Contains(plan.Id) == true)
+        {
+            return (new Recommendation(plan.Weight, "Принято"), null);
+        }
         string key = TrainingMigration.HistoryKey(workout, plan, Training.LegacyKeys);
         PoolExercise? exercise = Training.Exercises.Find(e => e.Key == key);
         if (exercise == null || !plan.ProgressRevision.HasValue)
@@ -404,7 +554,23 @@ public sealed class SportAppState
             }
             string key = TrainingMigration.HistoryKey(workout, plan, Training.LegacyKeys);
             Dictionary<string, ExerciseProgress> progress = new(Training.Progress) { [key] = expected };
-            return await SaveTrainingAsync(Training with { Progress = progress }, ct);
+            WorkoutDocument updated = workout with
+            {
+                AcceptedExerciseIds = [.. workout.AcceptedExerciseIds ?? [], exerciseId],
+                Version = workout.Version + 1
+            };
+            if (!await _repo.TryApplyRecommendationAsync(Training with { Progress = progress }, updated, ct))
+            {
+                return false;
+            }
+            Training = await _repo.GetTrainingLibraryAsync(ct);
+            History[History.IndexOf(workout)] = updated;
+            if (LastCompleted?.Id == workout.Id)
+            {
+                LastCompleted = updated;
+            }
+            Notify();
+            return true;
         }
         finally
         {
@@ -412,24 +578,45 @@ public sealed class SportAppState
         }
     }
 
-    public async Task AddMeasurementAsync(MeasurementInput item)
+    public async Task DeleteMeasurementAsync(Guid id, CancellationToken ct = default)
     {
-        await _repo.AddMeasurementAsync(item);
-        Measurements = (await _repo.GetMeasurementsAsync()).ToList();
+        await _repo.DeleteMeasurementAsync(id, ct);
+        Measurements.RemoveAll(item => item.Id == id);
         Notify();
     }
 
-    public async Task AddCardioAsync(CardioInput item)
+    public async Task DeleteCardioAsync(Guid id, CancellationToken ct = default)
     {
-        await _repo.AddCardioAsync(item);
-        Cardio = (await _repo.GetCardioAsync()).ToList();
+        await _repo.DeleteCardioAsync(id, ct);
+        Cardio.RemoveAll(item => item.Id == id);
         Notify();
     }
 
-    public async Task AddNutritionAsync(NutritionInput item)
+    public async Task DeleteNutritionAsync(Guid id, CancellationToken ct = default)
     {
-        await _repo.AddNutritionAsync(item);
-        Nutrition = (await _repo.GetNutritionAsync()).ToList();
+        await _repo.DeleteNutritionAsync(id, ct);
+        Nutrition.RemoveAll(item => item.Id == id);
+        Notify();
+    }
+
+    public async Task AddMeasurementAsync(MeasurementInput item, CancellationToken ct = default)
+    {
+        await _repo.AddMeasurementAsync(item, ct);
+        Measurements = (await _repo.GetMeasurementsAsync(ct)).ToList();
+        Notify();
+    }
+
+    public async Task AddCardioAsync(CardioInput item, CancellationToken ct = default)
+    {
+        await _repo.AddCardioAsync(item, ct);
+        Cardio = (await _repo.GetCardioAsync(ct)).ToList();
+        Notify();
+    }
+
+    public async Task AddNutritionAsync(NutritionInput item, CancellationToken ct = default)
+    {
+        await _repo.AddNutritionAsync(item, ct);
+        Nutrition = (await _repo.GetNutritionAsync(ct)).ToList();
         Notify();
     }
 
@@ -451,25 +638,29 @@ public sealed class SportAppState
     {
         SportBackup backup = await _repo.ExportBackupAsync();
         byte[] bytes = XlsxExporter.Export(backup);
-        string fileName = $"sport-export-{DateTime.Now:yyyyMMdd-HHmm}.xlsx";
-        await _platform.ShareBytesAsync(fileName, bytes, "Экспорт SPORT для ChatGPT (.xlsx)");
+        string fileName = $"stroma-export-{DateTime.Now:yyyyMMdd-HHmm}.xlsx";
+        await _platform.ShareBytesAsync(fileName, bytes, "Экспорт Stroma для ChatGPT (.xlsx)");
     }
 
     public async Task ShareJsonBackupAsync()
     {
         SportBackup backup = await _repo.ExportBackupAsync();
         string json = JsonSerializer.Serialize(backup, new JsonSerializerOptions { WriteIndented = true });
-        string fileName = $"sport-backup-{DateTime.Now:yyyyMMdd-HHmm}.json";
-        await _platform.ShareBytesAsync(fileName, Encoding.UTF8.GetBytes(json), "Полный бэкап SPORT (.json)");
+        string fileName = $"stroma-backup-{DateTime.Now:yyyyMMdd-HHmm}.json";
+        await _platform.ShareBytesAsync(fileName, Encoding.UTF8.GetBytes(json), "Полный бэкап Stroma (.json)");
     }
 
     public async Task<bool> ImportJsonBackupAsync(string json, CancellationToken ct = default)
     {
+        await _workoutGate.WaitAsync(ct);
         try
         {
             SportBackup? backup = JsonSerializer.Deserialize<SportBackup>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             if (backup == null) { return false; }
             await _repo.ImportBackupAsync(backup, ct);
+            _timer.Skip();
+            LastCompleted = null;
+            ResetWorkoutView();
             await ReloadAllAsync(ct);
             StatusMessage = "Резервная копия восстановлена.";
             Notify();
@@ -479,28 +670,35 @@ public sealed class SportAppState
         {
             throw;
         }
-        catch
+        // The backup boundary handles untrusted JSON and transactional SQLite failures.
+        catch (Exception)
         {
             StatusMessage = "Не удалось восстановить резервную копию.";
             Notify();
             return false;
         }
+        finally
+        {
+            _workoutGate.Release();
+        }
     }
 
     public async Task DeleteAllDataAsync(CancellationToken ct = default)
     {
-        _timer.Skip();
-        await _repo.DeleteAllDataAsync(ct);
-        Profile = new("", null, null, null, "Гипертрофия", TimeZoneInfo.Local.Id);
-        Training = await _repo.GetTrainingLibraryAsync(ct);
-        ActiveWorkout = null;
-        LastCompleted = null;
-        History.Clear();
-        Measurements.Clear();
-        Cardio.Clear();
-        Nutrition.Clear();
-        CustomExercises.Clear();
-        Section = "Онбординг";
-        Notify();
+        await _workoutGate.WaitAsync(ct);
+        try
+        {
+            await _repo.DeleteAllDataAsync(ct);
+            _timer.Skip();
+            LastCompleted = null;
+            ResetWorkoutView();
+            await ReloadAllAsync(ct);
+            Section = "Онбординг";
+            Notify();
+        }
+        finally
+        {
+            _workoutGate.Release();
+        }
     }
 }

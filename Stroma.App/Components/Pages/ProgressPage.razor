@@ -25,6 +25,10 @@
         <div class="form-grid" style="margin-top:.6rem;">
             <label>С <input type="date" @bind="_from" /></label>
             <label>По <input type="date" @bind="_to" /></label>
+            @if (_from > PeriodEnd)
+            {
+                <p role="alert">Начальная дата позже конечной. Измените период.</p>
+            }
         </div>
     }
 </div>
@@ -36,7 +40,7 @@
     </div>
     <div class="metric-box">
         <small>Тоннаж</small>
-        <strong>@PeriodWorkouts.Sum(w => ProgressAnalytics.WorkingVolume(w, State.Profile.Units)).ToString("0") @State.Profile.Units</strong>
+        <strong>@PeriodWorkouts.Sum(w => ProgressAnalytics.WorkingVolume(w, State.Profile.Units)).ToString("0") @TrainingTargetText.Unit(State.Profile.Units)</strong>
     </div>
     <div class="metric-box">
         <small>Кардио / плавание</small>
@@ -51,17 +55,27 @@
 <div class="panel">
     <h2>Календарь посещений</h2>
     <div class="calendar">
-        @foreach (DateTime d in CalendarDays())
+        <small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small>Сб</small><small>Вс</small>
+        @{ List<DateTime> days = CalendarDays(); }
+        @for (int i = 0; days.Count > 0 && i < ((int)days[0].DayOfWeek + 6) % 7; i++)
+        {
+            <span></span>
+        }
+        @foreach (DateTime d in days)
         {
             int count = State.History.Count(w => w.CompletedAt != null && w.StartedAt.ToLocalTime().Date == d);
-            <div class="@(count > 0 ? "attended" : "")" title="@d.ToString("dd.MM.yyyy"): @count">@d.Day</div>
+            <button @onclick="() => _day = d" class="@(count > 0 ? "attended" : "")" title="@d.ToString("dd.MM.yyyy"): @count">@d.Day</button>
         }
     </div>
+    @if (_day is DateTime day && days.Contains(day))
+    {
+        <p>@day.ToString("dd.MM.yyyy") · @string.Join(", ", PeriodWorkouts.Where(w => w.StartedAt.LocalDateTime.Date == day).Select(w => w.Plan.Name).DefaultIfEmpty("Нет тренировок"))</p>
+    }
 </div>
 
 <div class="panel">
     <h2>Недельный рабочий объём</h2>
-    <WeeklyVolumeChart Values="ProgressAnalytics.WeeklyWorkingVolume(State.History, PeriodStart, PeriodEnd, State.Profile.Units)" />
+    <WeeklyVolumeChart Unit="@State.Profile.Units" Values="ProgressAnalytics.WeeklyWorkingVolume(State.History, PeriodStart, PeriodEnd, State.Profile.Units)" />
 </div>
 
 @{
@@ -72,6 +86,8 @@
     int periodDays = Math.Max(1, (PeriodEnd - effectiveStart).Days + 1);
     bool isMultiWeek = periodDays > 7;
     bool showWeekly = !isMultiWeek || _musclePerWeek;
+    int unknownSets = muscles.Where(m => m.MuscleGroup == "Не указано").Sum(m => m.TotalDirectSets);
+    muscles = muscles.Where(m => m.MuscleGroup != "Не указано").ToList();
     double maxMuscle = showWeekly
         ? Math.Max(20.0, muscles.Select(m => (double)(m.DirectSetsPerWeek + m.IndirectSetsPerWeek)).DefaultIfEmpty(20.0).Max())
         : Math.Max(1.0, muscles.Select(m => (double)(m.TotalDirectSets + m.TotalIndirectSets)).DefaultIfEmpty(1.0).Max());
@@ -88,7 +104,11 @@
         }
     </div>
     <p class="muted" style="margin-top:.35rem;">Тёмный — прямые подходы, светлый — косвенные. Ориентир гипертрофии: 10–20 раб. подходов/нед.</p>
-    @if (muscles.Count == 0)
+    @if (unknownSets > 0)
+    {
+        <p>Без мышечной группы · @unknownSets подх. за период. Укажите мышцы в настройках упражнения.</p>
+    }
+    @if (muscles.Count == 0 && unknownSets == 0)
     {
         <p class="muted">Нет данных за выбранный период.</p>
     }
@@ -154,7 +174,7 @@
     </label>
     @if (!string.IsNullOrWhiteSpace(_exerciseKey))
     {
-        <SeriesChart Title="Рабочий вес" Values='ExerciseSeries("weight")' />
+        <SeriesChart Title="@($"Рабочий вес, {TrainingTargetText.Unit(State.Profile.Units)}")" Values='ExerciseSeries("weight")' />
         <SeriesChart Title="Объём" Values='ExerciseSeries("volume")' />
         <SeriesChart Title="Оценка 1ПМ (расчётная)" Values="ProgressAnalytics.EstimatedOneRepMax(State.History, _exerciseKey, PeriodStart, PeriodEnd, byKey: true, unit: State.Profile.Units, legacyKeys: State.Training.LegacyKeys)" />
     }
@@ -162,8 +182,8 @@
 
 <div class="panel">
     <h2>Тело и замеры</h2>
-    <SeriesChart Title="Масса тела" Values="ProgressAnalytics.Measurements(State.Measurements, true, PeriodStart, PeriodEnd)" />
-    <SeriesChart Title="Скользящее среднее (7 дн.)" Values="ProgressAnalytics.RollingWeight(State.Measurements, PeriodStart, PeriodEnd)" />
+    <SeriesChart Title="@($"Масса тела, {TrainingTargetText.Unit(State.Profile.Units)}")" Values="ProgressAnalytics.Measurements(State.Measurements, true, PeriodStart, PeriodEnd, State.Profile.Units)" />
+    <SeriesChart Title="Скользящее среднее (7 дн.)" Values="ProgressAnalytics.RollingWeight(State.Measurements, PeriodStart, PeriodEnd, unit: State.Profile.Units)" />
     <SeriesChart Title="Талия, см" Values="ProgressAnalytics.Measurements(State.Measurements, false, PeriodStart, PeriodEnd)" />
     @if (State.Measurements.Any(m => m.Chest.HasValue))
     {
@@ -182,16 +202,38 @@
         <SeriesChart Title="Бедро, см" Values="ProgressAnalytics.MeasurementField(State.Measurements, m => m.Thigh, PeriodStart, PeriodEnd)" />
     }
 
-    <h3>Добавить замер</h3>
+    <h3>@(_measurement == null ? "Добавить замер" : "Изменить замер")</h3>
+    @if (_measurement != null)
+    {
+        <button @onclick="() => EditMeasurementAsync(null)">Отмена</button>
+    }
     <div class="form-grid">
-        <label>Вес, @State.Profile.Units <input type="number" min="0" step="0.1" @bind="_weight" /></label>
+        <label>Вес, @TrainingTargetText.Unit(State.Profile.Units) <input type="number" min="0" step="0.1" @ref="_massField" @bind="_weight" /></label>
         <label>Талия, см <input type="number" min="0" step="0.1" @bind="_waist" /></label>
         <label>Грудь, см <input type="number" min="0" step="0.1" @bind="_chest" /></label>
         <label>Плечи, см <input type="number" min="0" step="0.1" @bind="_shoulders" /></label>
         <label>Руки, см <input type="number" min="0" step="0.1" @bind="_arms" /></label>
         <label>Бедро, см <input type="number" min="0" step="0.1" @bind="_thigh" /></label>
     </div>
-    <button style="margin-top:.6rem;" @onclick="SaveMeasurementAsync">Сохранить замеры</button>
+    <ActionButton OnClick="SaveMeasurementAsync">Сохранить замеры</ActionButton>
+    <p role="alert">@_measurementError</p>
+    @foreach (MeasurementInput m in State.Measurements.OrderByDescending(m => m.At).Take(10))
+    {
+        <div class="list-row" @key="m.Id">
+            <span>@m.At.ToLocalTime().ToString("dd.MM HH:mm")
+                @if (m.Weight.HasValue)
+                {
+                    <span>@(ProgressAnalytics.ConvertMass(m.Weight, "kg", State.Profile.Units)?.ToString("0.##")) @TrainingTargetText.Unit(State.Profile.Units)</span>
+                }
+                @if (m.Waist.HasValue)
+                {
+                    <span>Талия @m.Waist см</span>
+                }
+            </span>
+            <button class="small" @onclick="() => EditMeasurementAsync(m)">Изменить</button>
+            <ActionButton Disabled="@(_measurement?.Id == m.Id)" Class="small danger" Confirm="Удалить замер?" OnClick="() => State.DeleteMeasurementAsync(m.Id)">Удалить</ActionButton>
+        </div>
+    }
 </div>
 
 @if (State.Profile.NutritionEnabled)
@@ -203,11 +245,11 @@
         @if (calRec.HasEnoughData && calRec.SuggestedCalories.HasValue && calRec.SuggestedCalories != State.Profile.TargetCalories)
         {
             <div class="actions">
-                <button class="small primary" @onclick="() => AcceptCaloriesAsync(calRec.SuggestedCalories.Value)">Принять цель @calRec.SuggestedCalories ккал</button>
+                <ActionButton Class="small primary" OnClick="() => AcceptCaloriesAsync(calRec.SuggestedCalories.Value)">Принять цель @calRec.SuggestedCalories ккал</ActionButton>
             </div>
         }
         <div class="form-grid" style="margin-top:.6rem;">
-            <label>Калории <input type="number" min="0" @bind="_calories" /></label>
+            <label>Калории <input type="number" min="0" @ref="_caloriesField" @bind="_calories" /></label>
             <label>Белки, г <input type="number" min="0" @bind="_protein" /></label>
             <label>Жиры, г <input type="number" min="0" @bind="_fat" /></label>
             <label>Углеводы, г <input type="number" min="0" @bind="_carbs" /></label>
@@ -215,13 +257,28 @@
             <label>Усталость (0–10) <input type="number" min="0" max="10" @bind="_fatigue" /></label>
             <label>Самочувствие <input @bind="_wellbeing" /></label>
         </div>
-        <button style="margin-top:.6rem;" @onclick="SaveNutritionAsync">Сохранить запись</button>
+        @if (_nutrition != null)
+        {
+            <button @onclick="() => EditNutritionAsync(null)">Отменить правку за @_nutrition.At.LocalDateTime.ToString("dd.MM HH:mm")</button>
+        }
+        <ActionButton OnClick="SaveNutritionAsync">Сохранить запись</ActionButton>
+        <p role="alert">@_nutritionError</p>
+        @foreach (NutritionInput entry in State.Nutrition.OrderByDescending(x => x.At).Take(10))
+        {
+            <div class="list-row" @key="entry.Id">
+                <span>@entry.At.ToLocalTime().ToString("dd.MM HH:mm") · @(entry.Calories?.ToString() ?? "—") ккал</span>
+                <button class="small" @onclick="() => EditNutritionAsync(entry)">Изменить</button>
+                <ActionButton Disabled="@(_nutrition?.Id == entry.Id)" Class="small danger" Confirm="Удалить запись?" OnClick="() => State.DeleteNutritionAsync(entry.Id)">Удалить</ActionButton>
+            </div>
+        }
     </div>
 }
 
 <ChatGptAnalysisModal Visible="_showAnalysis" OnClose="() => _showAnalysis = false" />
 
 @code {
+    private string? _measurementError, _nutritionError;
+    private DateTime? _day;
     private string _period = "month", _exerciseKey = "", _wellbeing = "";
     private DateTime? _from, _to;
     private bool _showAnalysis, _musclePerWeek = true;
@@ -284,22 +341,70 @@
             HashSet<Guid> ids = w.Plan.Exercises.Where(e => TrainingMigration.HistoryKey(w, e, State.Training.LegacyKeys) == _exerciseKey).Select(e => e.Id).ToHashSet();
             List<SetInput> sets = w.Sets.Where(s => ids.Contains(s.ExerciseId) && !s.Warmup).ToList();
             if (sets.Count == 0) { continue; }
-            decimal val = metric == "weight" ? sets.Max(s => ProgressAnalytics.WeightIn(w, s, State.Profile.Units)) : sets.Sum(s => ProgressAnalytics.WeightIn(w, s, State.Profile.Units) * s.Reps);
+            decimal val = metric == "weight" ? sets.Max(s => ProgressAnalytics.WeightIn(w, s, State.Profile.Units)) : sets.Sum(s => ProgressAnalytics.WeightIn(w, s, State.Profile.Units) * s.Reps * (w.Plan.Exercises.Find(e => e.Id == s.ExerciseId)?.PerDumbbell == true ? 2 : 1));
             points.Add(new(w.StartedAt, val));
         }
         return points;
     }
 
+    private MeasurementInput? _measurement;
+    private NutritionInput? _nutrition;
+    private ElementReference _massField, _caloriesField;
+
+    private async Task EditMeasurementAsync(MeasurementInput? item)
+    {
+        _measurement = item;
+        _measurementError = null;
+        _weight = ProgressAnalytics.ConvertMass(item?.Weight, "kg", State.Profile.Units);
+        _waist = item?.Waist;
+        _chest = item?.Chest;
+        _shoulders = item?.Shoulders;
+        _arms = item?.Arms;
+        _thigh = item?.Thigh;
+        await _massField.FocusAsync();
+    }
+
+    private async Task EditNutritionAsync(NutritionInput? item)
+    {
+        _nutrition = item;
+        _nutritionError = null;
+        _calories = item?.Calories;
+        _protein = item?.Protein;
+        _fat = item?.Fat;
+        _carbs = item?.Carbohydrates;
+        _sleep = item?.SleepHours;
+        _wellbeing = item?.Wellbeing ?? "";
+        _fatigue = item?.Fatigue;
+        await _caloriesField.FocusAsync();
+    }
+
     private async Task SaveMeasurementAsync()
     {
-        if (!_weight.HasValue && !_waist.HasValue && !_chest.HasValue && !_shoulders.HasValue && !_arms.HasValue && !_thigh.HasValue) { return; }
-        await State.AddMeasurementAsync(new(Guid.NewGuid(), DateTimeOffset.UtcNow, _weight, _waist, _chest, _shoulders, _arms, _thigh));
+        decimal?[] values = [_weight, _waist, _chest, _shoulders, _arms, _thigh];
+        if (values.All(x => x == null) || values.Any(x => x <= 0))
+        {
+            _measurementError = "Введите хотя бы один замер. Значения должны быть больше нуля.";
+            return;
+        }
+        await State.AddMeasurementAsync(new(_measurement?.Id ?? Guid.NewGuid(), _measurement?.At ?? DateTimeOffset.UtcNow,
+            ProgressAnalytics.ConvertMass(_weight, State.Profile.Units, "kg"), _waist, _chest, _shoulders, _arms, _thigh, _measurement?.CustomMetrics));
+        _measurement = null;
+        _measurementError = "Замеры сохранены.";
         _weight = _waist = _chest = _shoulders = _arms = _thigh = null;
     }
 
     private async Task SaveNutritionAsync()
     {
-        await State.AddNutritionAsync(new(Guid.NewGuid(), DateTimeOffset.UtcNow, _calories, _protein, _fat, _carbs, _sleep, string.IsNullOrWhiteSpace(_wellbeing) ? null : _wellbeing.Trim(), _fatigue));
+        if ((_calories == null && _protein == null && _fat == null && _carbs == null && _sleep == null &&
+            _fatigue == null && string.IsNullOrWhiteSpace(_wellbeing)) || _calories < 0 || _protein < 0 ||
+            _fat < 0 || _carbs < 0 || _sleep is < 0 or > 24 || _fatigue is < 0 or > 10)
+        {
+            _nutritionError = "Заполните хотя бы одно поле без отрицательных значений. Сон до 24 ч, усталость от 0 до 10.";
+            return;
+        }
+        await State.AddNutritionAsync(new(_nutrition?.Id ?? Guid.NewGuid(), _nutrition?.At ?? DateTimeOffset.UtcNow, _calories, _protein, _fat, _carbs, _sleep, string.IsNullOrWhiteSpace(_wellbeing) ? null : _wellbeing.Trim(), _fatigue));
+        _nutrition = null;
+        _nutritionError = "Запись сохранена.";
         _calories = _fatigue = null;
         _protein = _fat = _carbs = _sleep = null;
         _wellbeing = "";

@@ -31,7 +31,8 @@ public sealed record ExercisePlan(
     string LoadUnit = "kg",
     int? ProgressRevision = null,
     int? ExerciseCycle = null,
-    int? ExerciseStage = null
+    int? ExerciseStage = null,
+    string? Muscles = null
 );
 
 public sealed record WorkoutPlan(Guid Id, string Name, List<ExercisePlan> Exercises, string? Notes = null, int EstimatedMinutes = 55);
@@ -79,7 +80,8 @@ public sealed record WorkoutDocument(
     bool IsDeload = false,
     int? MesocycleNumber = null,
     int? MesocycleWeek = null,
-    string? TargetRir = null
+    string? TargetRir = null,
+    List<Guid>? AcceptedExerciseIds = null
 );
 
 public sealed record Recommendation(
@@ -121,7 +123,8 @@ public sealed record ProfileInput(
     bool OnboardingCompleted = false,
     string Theme = "system",
     string VisibleTodayMetrics = "weight,workouts,calories,protein,swimming",
-    int CycleNumber = 1
+    int CycleNumber = 1,
+    bool BodyMassInKg = false
 );
 
 public sealed record MeasurementInput(

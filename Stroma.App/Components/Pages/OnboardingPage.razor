@@ -1,7 +1,7 @@
 @inject SportAppState State
 
 <p class="eyebrow">НАСТРОЙКА ПРОФИЛЯ</p>
-<h1>Добро пожаловать в SPORT</h1>
+<h1>Добро пожаловать в Stroma</h1>
 <p class="muted">Все данные хранятся локально на вашем устройстве. Необязательные поля можно заполнить позже в профиле.</p>
 
 <div class="panel">
@@ -10,10 +10,10 @@
         <label>Имя <input @bind="_name" placeholder="Необязательно" /></label>
         <label>Возраст <input type="number" min="1" max="120" @bind="_age" /></label>
         <label>Рост, см <input type="number" min="50" max="250" step="0.5" @bind="_height" /></label>
-        <label>Масса тела, кг <input type="number" min="20" max="300" step="0.1" @bind="_weight" /></label>
+        <label>Масса тела, @TrainingTargetText.Unit(_units) <input type="number" min="0" step="any" @bind="_weight" /></label>
         <label>Талия, см <input type="number" min="30" max="250" step="0.5" @bind="_waist" /></label>
         <label>Единицы
-            <select @bind="_units">
+            <select @bind="Units">
                 <option value="kg">Кг / см</option>
                 <option value="lb">Фунты / см</option>
             </select>
@@ -62,11 +62,27 @@
 </div>
 
 <div class="actions">
-    <button class="primary" @onclick="FinishWithStarterAsync">Начать с шаблонами SPORT</button>
-    <button @onclick="SkipToProgramAsync">Настроить пул или импортировать упражнения</button>
+    @if (Invalid)
+    {
+        <p role="alert">Проверьте параметры профиля и допустимые диапазоны чисел.</p>
+    }
+    <ActionButton Class="primary" Disabled="@(Invalid || _saving)" OnClick="() => FinishAsync(true)">Начать с шаблонами Stroma</ActionButton>
+    <ActionButton Disabled="@(Invalid || _saving)" OnClick="() => FinishAsync(false)">Настроить пул или импортировать упражнения</ActionButton>
 </div>
 
 @code {
+    private string Units
+    {
+        get => _units;
+        set
+        {
+            _weight = ProgressAnalytics.ConvertMass(_weight, _units, value);
+            _units = value;
+        }
+    }
+
+    private bool Invalid => _age is < 1 or > 120 || _height is < 50 or > 250 || _waist is < 30 or > 250 ||
+        ProgressAnalytics.ConvertMass(_weight, _units, "kg") is < 20 or > 300 || _workoutsPerWeek is null or < 1 or > 7 || _duration is null or < 15 or > 180;
     private string _name = "";
     private int? _age, _workoutsPerWeek = 3, _duration = 55, _adaptationWeek = 1;
     private decimal? _height, _weight, _waist;
@@ -83,7 +99,7 @@
             Name = _name.Trim(),
             Age = _age,
             Height = _height,
-            Weight = _weight,
+            Weight = ProgressAnalytics.ConvertMass(_weight, _units, "kg"),
             Waist = _waist,
             Units = _units,
             Goal = _goal,
@@ -98,16 +114,32 @@
         });
     }
 
-    private async Task FinishWithStarterAsync()
-    {
-        await SaveBaseProfileAsync();
-        await State.CreateStarterProgramAsync();
-    }
+    private bool _saving;
 
-    private async Task SkipToProgramAsync()
+    private async Task FinishAsync(bool starter)
     {
-        await SaveBaseProfileAsync();
-        State.Section = "Упражнения";
-        State.Notify();
+        if (_saving || Invalid)
+        {
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await SaveBaseProfileAsync();
+            if (starter)
+            {
+                await State.CreateStarterProgramAsync();
+            }
+            else
+            {
+                State.Section = "Упражнения";
+                State.Notify();
+            }
+        }
+        finally
+        {
+            _saving = false;
+        }
     }
 }

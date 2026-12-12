@@ -3,12 +3,16 @@
 @implements IDisposable
 
 @{
-    WorkoutDocument workout = State.ActiveWorkout!;
+    if (State.ActiveWorkout is not WorkoutDocument workout)
+    {
+        return;
+    }
     List<ExercisePlan> exercises = workout.Plan.Exercises;
-    int totalPlannedSets = Math.Max(1, exercises.Sum(e => e.Sets));
-    int doneWorkingSets = workout.Sets.Count(s => !s.Warmup);
-    int progressPct = Math.Min(100, (int)Math.Round(doneWorkingSets * 100.0 / totalPlannedSets));
-    TimeSpan elapsed = DateTimeOffset.UtcNow - workout.StartedAt;
+    int totalPlannedSets = exercises.Where(e => workout.SkippedExerciseIds?.Contains(e.Id) != true).Sum(e => e.Sets);
+    int doneWorkingSets = workout.Sets.Count(s => !s.Warmup && workout.SkippedExerciseIds?.Contains(s.ExerciseId) != true);
+    int progressPct = Math.Min(100, (int)Math.Round(doneWorkingSets * 100.0 / Math.Max(1, totalPlannedSets)));
+    int remaining = exercises.Where(e => workout.SkippedExerciseIds?.Contains(e.Id) != true)
+        .Sum(e => Math.Max(0, e.Sets - workout.Sets.Count(s => !s.Warmup && s.ExerciseId == e.Id)));
 }
 
 <div class="workout">
@@ -16,9 +20,9 @@
         <button class="quiet small" @onclick='() => { State.Section = "Сегодня"; State.Notify(); }'>← Свернуть</button>
         <div style="text-align:center;">
             <strong>@workout.Plan.Name</strong>
-            <div class="muted" style="font-size:.75rem;">@((int)elapsed.TotalMinutes):@(elapsed.Seconds.ToString("00"))</div>
+            <div class="muted" style="font-size:.75rem;"><WorkoutClock StartedAt="workout.StartedAt" /></div>
         </div>
-        <button class="primary small" @onclick="FinishAsync">Завершить</button>
+        <ActionButton Class="primary small" Confirm="@($"Осталось подходов — {remaining}. Завершить тренировку?")" OnClick="FinishAsync">Завершить</ActionButton>
     </div>
 
     <div class="progress-track" title="Выполнено @progressPct%">
@@ -37,7 +41,14 @@
     {
         <RestTimerOverlay OnSkipped="OnRestEnded" />
     }
-    else if (_compactMode)
+    <div class="actions">
+        @for (int i = 0; i < exercises.Count; i++)
+        {
+            int target = i;
+            <button class="small @(i == _index ? "selected" : "")" @onclick="() => { _index = target; _compactMode = false; }">@(i + 1)</button>
+        }
+    </div>
+    @if (_compactMode)
     {
         @for (int i = 0; i < exercises.Count; i++)
         {
@@ -48,7 +59,7 @@
 
             <div class="panel" style="padding:.85rem;">
                 <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;"
-                     @onclick="() => _expandedExerciseId = open ? null : ex.Id">
+                     @onclick="() => { _index = idx; _expandedExerciseId = open ? null : ex.Id; }">
                     <div>
                         <strong>@(idx + 1). @ex.Name</strong>
                         <div class="muted" style="font-size:.8rem;">@done / @ex.Sets подх. · @TrainingTargetText.Plan(ex.ProgressRevision.HasValue ? ex : ex with { LoadUnit = State.Profile.Units })</div>
@@ -79,50 +90,41 @@
             </div>
         </div>
     }
+    <ActionButton Class="danger small" Confirm="Удалить текущую тренировку вместе со всеми подходами?" OnClick="() => State.DiscardActiveWorkoutAsync()">Отменить тренировку</ActionButton>
 </div>
 
 @code {
-    private int _index;
-    private bool _compactMode;
+    private int _index { get => State.ActiveExerciseIndex; set => State.ActiveExerciseIndex = value; }
+    private bool _compactMode { get => State.ShowAllExercises; set => State.ShowAllExercises = value; }
     private Guid? _expandedExerciseId;
-    private PeriodicTimer? _clock;
-    private readonly CancellationTokenSource _cts = new();
+    private bool _disposed;
 
     protected override void OnInitialized()
     {
-        Timer.Changed += OnChanged;
         Timer.Completed += OnRestEnded;
-        _expandedExerciseId = State.ActiveWorkout?.Plan.Exercises.FirstOrDefault()?.Id;
-        _clock = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        _ = RunClockAsync(_cts.Token);
+        _expandedExerciseId = State.ActiveWorkout?.Plan.Exercises.ElementAtOrDefault(_index)?.Id;
     }
-
-    private async Task RunClockAsync(CancellationToken ct)
-    {
-        try
-        {
-            while (await _clock!.WaitForNextTickAsync(ct))
-            {
-                await InvokeAsync(StateHasChanged);
-            }
-        }
-        catch (OperationCanceledException) { }
-    }
-
-    private async void OnChanged() => await InvokeAsync(StateHasChanged);
 
     private async void OnRestEnded()
     {
-        await InvokeAsync(() =>
+        try
         {
-            TryAutoAdvance();
-            StateHasChanged();
-        });
+            await InvokeAsync(() =>
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+                TryAutoAdvance();
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException) when (_disposed) { }
     }
 
     private void HandleSetSaved(int currentIdx)
     {
-        if (!Timer.IsRunning && !Timer.IsPaused)
+        if ((!Timer.IsRunning && !Timer.IsPaused) || State.ActiveWorkout?.SkippedExerciseIds?.Contains(State.ActiveWorkout.Plan.Exercises[currentIdx].Id) == true)
         {
             TryAutoAdvance();
         }
@@ -136,7 +138,7 @@
         if (_index >= list.Count) { return; }
         ExercisePlan current = list[_index];
         int done = State.ActiveWorkout.Sets.Count(s => s.ExerciseId == current.Id && !s.Warmup);
-        if (done >= current.Sets && _index + 1 < list.Count)
+        if ((done >= current.Sets || State.ActiveWorkout.SkippedExerciseIds?.Contains(current.Id) == true) && _index + 1 < list.Count)
         {
             _index++;
         }
@@ -149,10 +151,7 @@
 
     public void Dispose()
     {
-        Timer.Changed -= OnChanged;
         Timer.Completed -= OnRestEnded;
-        _cts.Cancel();
-        _clock?.Dispose();
-        _cts.Dispose();
+        _disposed = true;
     }
 }

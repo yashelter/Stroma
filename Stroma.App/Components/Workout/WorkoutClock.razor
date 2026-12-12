@@ -1,0 +1,21 @@
+@implements IDisposable
+
+<span>@((int)Elapsed.TotalMinutes):@(Elapsed.Seconds.ToString("00"))</span>
+
+@code {
+    [Parameter] public DateTimeOffset StartedAt { get; set; }
+    private TimeSpan Elapsed => TimeSpan.FromTicks(Math.Max(0, (DateTimeOffset.UtcNow - StartedAt).Ticks));
+    private readonly PeriodicTimer _clock = new(TimeSpan.FromSeconds(1));
+
+    protected override void OnInitialized() => _ = RunClockAsync(CancellationToken.None);
+
+    private async Task RunClockAsync(CancellationToken ct)
+    {
+        while (await _clock.WaitForNextTickAsync(ct))
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose() => _clock.Dispose();
+}

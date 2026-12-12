@@ -1,0 +1,48 @@
+@using Microsoft.Extensions.Logging
+@inject ILogger<ActionButton> Logger
+
+<button class="@Class" disabled="@(_busy || Disabled)" @onclick="RunAsync">@ChildContent</button>
+
+@if (_failed)
+{
+    <p role="alert">Не удалось выполнить действие. Проверьте доступ и повторите попытку.</p>
+}
+
+@code {
+    private bool _failed;
+    [Parameter] public string Class { get; set; } = "";
+    [Parameter] public string? Confirm { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnClick { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private bool _busy;
+
+    private async Task RunAsync()
+    {
+        if (_busy || Disabled)
+        {
+            return;
+        }
+
+        _failed = false;
+        _busy = true;
+        try
+        {
+            if (Confirm == null || await Application.Current!.Windows[0].Page!.DisplayAlertAsync("Stroma", Confirm, "Да", "Отмена"))
+            {
+                await OnClick.InvokeAsync();
+            }
+        }
+        catch (OperationCanceledException) { }
+        // UI boundary for platform dialogs and storage operations.
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "User action failed");
+            _failed = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

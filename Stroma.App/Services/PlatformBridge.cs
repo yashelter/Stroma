@@ -2,9 +2,27 @@ namespace Stroma.App.Services;
 
 public sealed class PlatformBridge : IPlatformBridge
 {
+    private const int EXPORT_RETENTION_DAYS = 7;
+
     public async Task ShareBytesAsync(string fileName, byte[] bytes, string title, string? message = null)
     {
-        string path = Path.Combine(FileSystem.CacheDirectory, fileName);
+        DirectoryInfo exports = Directory.CreateDirectory(Path.Combine(FileSystem.CacheDirectory, "exports"));
+        DateTime cutoff = DateTime.UtcNow.AddDays(-EXPORT_RETENTION_DAYS);
+        foreach (FileInfo file in exports.EnumerateFiles())
+        {
+            if (file.LastWriteTimeUtc < cutoff)
+            {
+                try
+                {
+                    file.Delete();
+                }
+                catch (IOException)
+                {
+                    // A share target may still hold the previous export open.
+                }
+            }
+        }
+        string path = Path.Combine(exports.FullName, Path.GetFileName(fileName));
         await File.WriteAllBytesAsync(path, bytes);
         await Share.Default.RequestAsync(new ShareFileRequest
         {

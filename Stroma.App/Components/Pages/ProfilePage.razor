@@ -12,7 +12,7 @@
         <label>Имя <input @bind="_name" /></label>
         <label>Возраст <input type="number" min="1" max="120" @bind="_age" /></label>
         <label>Рост, см <input type="number" min="50" max="250" step="0.5" @bind="_height" /></label>
-        <label>Масса тела, @State.Profile.Units <input type="number" min="20" max="300" step="0.1" @bind="_weight" /></label>
+        <label>Масса тела, @TrainingTargetText.Unit(_units) <input type="number" min="0" step="any" @bind="_weight" /></label>
         <label>Талия, см <input type="number" min="30" max="250" step="0.5" @bind="_waist" /></label>
         <label>Цель <input @bind="_goal" /></label>
         <label>Оборудование <input @bind="_equipment" /></label>
@@ -20,7 +20,7 @@
         <label>Цель ккал <input type="number" min="0" @bind="_targetCalories" /></label>
         <label>Цель белка, г <input type="number" min="0" @bind="_targetProtein" /></label>
         <label>Единицы
-            <select @bind="_units">
+            <select @bind="Units">
                 <option value="kg">Кг / см</option>
                 <option value="lb">Фунты / см</option>
             </select>
@@ -49,7 +49,11 @@
         <label><input type="checkbox" @bind="_showSwimmingMetric" /> Плавание</label>
     </div>
 
-    <button class="primary" @onclick="SaveAsync">Сохранить профиль</button>
+    @if (Invalid)
+    {
+        <p role="alert">Проверьте параметры профиля и допустимые диапазоны чисел.</p>
+    }
+    <ActionButton Class="primary" Disabled="@Invalid" OnClick="SaveAsync">Сохранить профиль</ActionButton>
     @if (!string.IsNullOrEmpty(_status)) { <p class="badge ok" style="margin-top:.5rem;">@_status</p> }
 </div>
 
@@ -58,9 +62,9 @@
     <p class="muted">Все данные хранятся в локальной базе SQLite на устройстве.</p>
     <div class="actions">
         <button class="primary" @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
-        <button @onclick="() => State.ShareXlsxExportAsync()">Экспорт Excel (.xlsx)</button>
-        <button @onclick="() => State.ShareJsonBackupAsync()">Полный бэкап (.json)</button>
-        <button @onclick="ImportBackupAsync">Восстановить из .json</button>
+        <ActionButton OnClick="() => State.ShareXlsxExportAsync()">Экспорт Excel (.xlsx)</ActionButton>
+        <ActionButton OnClick="() => State.ShareJsonBackupAsync()">Полный бэкап (.json)</ActionButton>
+        <ActionButton Confirm="Восстановление заменит все локальные данные. Продолжить?" OnClick="ImportBackupAsync">Восстановить из .json</ActionButton>
     </div>
 </div>
 
@@ -68,12 +72,16 @@
     <h2>Обновления</h2>
     <p class="muted">Версия: <strong>@Updates.CurrentVersion</strong>. Проверяются последние 10 релизов GitHub (@AppUpdateService.Repository).</p>
     <div class="actions">
-        <button @onclick="() => Updates.CheckAsync(manual: true)" disabled="@(Updates.IsChecking || Updates.IsBusy)">Проверить обновления</button>
+        <ActionButton OnClick="() => Updates.CheckAsync(manual: true)" Disabled="@(Updates.IsChecking || Updates.IsBusy)">Проверить обновления</ActionButton>
         @if (Updates.Available != null)
         {
-            <button class="primary" disabled="@Updates.IsBusy" @onclick="() => Updates.DownloadAndInstallAsync()">Скачать и установить @Updates.Available.Tag</button>
+            <ActionButton Class="primary" Disabled="@Updates.IsBusy" OnClick="() => Updates.DownloadAndInstallAsync()">Скачать и установить @Updates.Available.Tag</ActionButton>
         }
     </div>
+    @if (!string.IsNullOrWhiteSpace(Updates.Available?.Notes))
+    {
+        <p class="muted" style="white-space:pre-wrap">@Updates.Available.Notes</p>
+    }
     @if (Updates.DownloadPercent.HasValue)
     {
         <div class="progress-track"><div class="progress-fill" style="width:@(Updates.DownloadPercent)%"></div></div>
@@ -90,7 +98,7 @@
     {
         <p class="muted">Все программы, история тренировок, замеры и настройки будут удалены с устройства без возможности восстановления.</p>
         <div class="actions">
-            <button class="danger" @onclick="ConfirmDeleteAsync">Да, удалить всё</button>
+            <ActionButton Class="danger" OnClick="ConfirmDeleteAsync">Да, удалить всё</ActionButton>
             <button class="quiet" @onclick="() => _confirmReset = false">Отмена</button>
         </div>
     }
@@ -99,6 +107,18 @@
 <ChatGptAnalysisModal Visible="_showAnalysis" OnClose="() => _showAnalysis = false" />
 
 @code {
+    private string Units
+    {
+        get => _units;
+        set
+        {
+            _weight = ProgressAnalytics.ConvertMass(_weight, _units, value);
+            _units = value;
+        }
+    }
+
+    private bool Invalid => _age is < 1 or > 120 || _height is < 50 or > 250 || _waist is < 30 or > 250 ||
+        ProgressAnalytics.ConvertMass(_weight, _units, "kg") is < 20 or > 300 || _targetCalories < 0 || _targetProtein < 0;
     private string _name = "", _goal = "", _equipment = "", _limitations = "", _units = "kg", _status = "";
     private int? _age, _targetCalories, _targetProtein, _adaptationWeek;
     private decimal? _height, _weight, _waist;
@@ -108,11 +128,16 @@
     protected override void OnInitialized()
     {
         Updates.Changed += OnUpdatesChanged;
+        LoadFromProfile();
+    }
+
+    private void LoadFromProfile()
+    {
         ProfileInput p = State.Profile;
         _name = p.Name;
         _age = p.Age;
         _height = p.Height;
-        _weight = p.Weight;
+        _weight = ProgressAnalytics.ConvertMass(p.Weight, "kg", p.Units);
         _waist = p.Waist;
         _goal = p.Goal;
         _equipment = p.Equipment ?? "";
@@ -130,9 +155,25 @@
         _showSwimmingMetric = vis.Contains("swimming", StringComparison.OrdinalIgnoreCase);
     }
 
-    private async void OnUpdatesChanged() => await InvokeAsync(StateHasChanged);
+    private bool _disposed;
 
-    public void Dispose() => Updates.Changed -= OnUpdatesChanged;
+    private async void OnUpdatesChanged()
+    {
+        try
+        {
+            if (!_disposed)
+            {
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (ObjectDisposedException) when (_disposed) { }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Updates.Changed -= OnUpdatesChanged;
+    }
 
     private async Task SaveAsync()
     {
@@ -148,7 +189,7 @@
             Name = _name.Trim(),
             Age = _age,
             Height = _height,
-            Weight = _weight,
+            Weight = ProgressAnalytics.ConvertMass(_weight, _units, "kg"),
             Waist = _waist,
             Goal = _goal.Trim(),
             Equipment = _equipment.Trim(),
@@ -171,6 +212,11 @@
         string? json = await Platform.PickTextFileAsync();
         if (string.IsNullOrWhiteSpace(json)) { return; }
         bool ok = await State.ImportJsonBackupAsync(json);
+        if (ok)
+        {
+            LoadFromProfile();
+            _confirmReset = false;
+        }
         _status = ok ? "Бэкап успешно восстановлен." : "Ошибка чтения JSON-бэкапа.";
     }
 

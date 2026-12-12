@@ -1,4 +1,5 @@
 using Stroma.Core;
+using Stroma.Core.Legacy;
 
 namespace Stroma.Tests;
 

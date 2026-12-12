@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Stroma.Core;
 
@@ -10,7 +11,8 @@ public static class TrainingImport
         """
         Подготовь JSON для импорта пула упражнений в Stroma. Корневое поле exercises содержит массив.
         У каждого упражнения укажи key (постоянный уникальный ключ), name, sets, startWeight, step, restSeconds,
-        loadUnit (kg, lb, bodyweight или time), mode (cycle, double, manual, duration или distance) и при необходимости notes, perDumbbell.
+        loadUnit (kg, lb, bodyweight или time), mode (cycle, double, manual, duration или distance) и при необходимости notes, perDumbbell, muscles (мышцы через запятую).
+        Для manual укажи ровно одно число повторений в repsByStage, например [10].
         Для cycle укажи repsByStage, например [12, 10, 8, 6]. Вес растёт на step после каждой ступени.
         Для double укажи minReps и maxReps (например 8 и 12). Вес растёт на step, когда все рабочие подходы достигают maxReps.
         Используй заданные мной стартовые веса. Если вес для упражнения неизвестен, укажи 0.
@@ -27,10 +29,27 @@ public static class TrainingImport
         """ + "\n" + JsonSerializer.Serialize(library.Exercises.Select(e => new { e.Key, e.Name }), Options) +
         "\n\n" + JsonSerializer.Serialize(new WorkoutFile(library.Workouts), Options);
 
-    public static (TrainingLibrary? Library, IReadOnlyList<string> Errors) Parse(string input, TrainingLibrary library, bool exercises)
+    public static (TrainingLibrary? Library, IReadOnlyList<string> Errors) Parse(string input, TrainingLibrary library, bool exercises, bool resetChanged = false)
     {
         try
         {
+            foreach (Match block in Regex.Matches(input, @"`{3}(?:json)?\s*(\{.*?\})\s*`{3}", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+            {
+                string candidate = block.Groups[1].Value;
+                try
+                {
+                    using JsonDocument document = JsonDocument.Parse(candidate);
+                    if (document.RootElement.TryGetProperty(exercises ? "exercises" : "workouts", out _))
+                    {
+                        input = candidate;
+                        break;
+                    }
+                }
+                catch (JsonException)
+                {
+                    continue;
+                }
+            }
             int start = input.IndexOf('{');
             int end = input.LastIndexOf('}');
             if (start < 0 || end < start)
@@ -38,7 +57,7 @@ public static class TrainingImport
                 return (null, ["Вставьте JSON для импорта."]);
             }
             string json = input[start..(end + 1)];
-            return exercises ? MergeExercises(JsonSerializer.Deserialize<ExerciseFile>(json, Options)?.Exercises, library)
+            return exercises ? MergeExercises(JsonSerializer.Deserialize<ExerciseFile>(json, Options)?.Exercises, library, resetChanged)
                 : MergeWorkouts(JsonSerializer.Deserialize<WorkoutFile>(json, Options)?.Workouts, library);
         }
         catch (JsonException)
@@ -71,25 +90,16 @@ public static class TrainingImport
                 errors.Add($"Ключ «{exercise.Key}» встречается несколько раз.");
                 continue;
             }
-            if (exercise.Sets <= 0 || exercise.StartWeight < 0 || exercise.Step <= 0 || exercise.RestSeconds < 0 ||
-                exercise.LoadUnit is not ("kg" or "lb" or "bodyweight" or "time") ||
-                exercise.Mode is not (TrainingProgression.CYCLE or TrainingProgression.DOUBLE or TrainingProgression.DURATION or TrainingProgression.DISTANCE or TrainingProgression.MANUAL) ||
-                exercise.RepsByStage?.Any(reps => reps <= 0) == true ||
-                exercise.Mode == TrainingProgression.MANUAL && exercise.RepsByStage is { Count: > 1 } ||
-                exercise.Mode == TrainingProgression.CYCLE && (exercise.RepsByStage is not { Count: > 0 } ||
-                    exercise.RepsByStage.Zip(exercise.RepsByStage.Skip(1)).Any(pair => pair.First < pair.Second)) ||
-                exercise.Mode == TrainingProgression.DOUBLE && (exercise.MinReps is not > 0 || exercise.MaxReps is null || exercise.MaxReps < exercise.MinReps) ||
-                exercise.Mode == TrainingProgression.DURATION && (exercise.DurationSeconds is not > 0 || exercise.DurationStep <= 0) ||
-                exercise.Mode == TrainingProgression.DISTANCE && (exercise.Distance is not > 0 || exercise.DistanceStep <= 0))
+            if (!IsValid(exercise))
             {
                 errors.Add($"«{exercise.Name}»: проверьте параметры нагрузки, подходов и ступеней.");
                 continue;
             }
             if (byKey.TryGetValue(exercise.Key, out PoolExercise? existing) && !SameSettings(existing, exercise))
             {
-                if (!resetChanged)
+                if (!resetChanged && HasProgress(existing, library.ProgressFor(existing.Key)))
                 {
-                    errors.Add($"«{exercise.Name}»: параметры цикла изменились. Подтвердите новый старт в редакторе упражнения.");
+                    errors.Add($"«{exercise.Name}»: параметры цикла изменились. Подтвердите сброс прогресса.");
                     continue;
                 }
                 progress[exercise.Key] = new ExerciseProgress(Revision: library.ProgressFor(exercise.Key).Revision + 1);
@@ -132,8 +142,38 @@ public static class TrainingImport
         return errors.Count == 0 ? (library with { Workouts = byId.Values.ToList() }, errors) : (null, errors);
     }
 
+    internal static bool IsValid(PoolExercise exercise)
+    {
+        if (exercise.Sets <= 0 || exercise.StartWeight < 0 || exercise.RestSeconds < 0 ||
+            exercise.LoadUnit is not ("kg" or "lb" or "bodyweight" or "time") ||
+            exercise.RepsByStage?.Any(reps => reps <= 0) == true)
+        {
+            return false;
+        }
+        return exercise.Mode switch
+        {
+            TrainingProgression.MANUAL => exercise.RepsByStage is { Count: 1 },
+            TrainingProgression.CYCLE => exercise.Step > 0 && exercise.RepsByStage is { Count: > 0 } reps &&
+                reps.Zip(reps.Skip(1)).All(pair => pair.First >= pair.Second),
+            TrainingProgression.DOUBLE => exercise.Step > 0 && exercise.MinReps > 0 && exercise.MaxReps >= exercise.MinReps,
+            TrainingProgression.DURATION => exercise.DurationSeconds > 0 && exercise.DurationStep > 0,
+            TrainingProgression.DISTANCE => exercise.Distance > 0 && exercise.DistanceStep > 0,
+            _ => false
+        };
+    }
+
+    public static bool NeedsReset(TrainingLibrary library, PoolExercise exercise)
+    {
+        PoolExercise? existing = library.Exercises.Find(item => item.Key == exercise.Key);
+        return existing != null && !SameSettings(existing, exercise) && HasProgress(existing, library.ProgressFor(existing.Key));
+    }
+
+    private static bool HasProgress(PoolExercise exercise, ExerciseProgress progress) =>
+        (exercise.StartWeight > 0 || exercise.Mode is TrainingProgression.DURATION or TrainingProgression.DISTANCE) &&
+        progress != new ExerciseProgress(Revision: progress.Revision);
+
     public static bool SameSettings(PoolExercise left, PoolExercise right) =>
-        (left with { Name = right.Name, Notes = right.Notes, RestSeconds = right.RestSeconds, RepsByStage = right.RepsByStage }) == right &&
+        (left with { Name = right.Name, Muscles = right.Muscles, Notes = right.Notes, RestSeconds = right.RestSeconds, RepsByStage = right.RepsByStage }) == right &&
         (left.Mode is TrainingProgression.DOUBLE or TrainingProgression.DURATION or TrainingProgression.DISTANCE ||
             (left.RepsByStage ?? []).SequenceEqual(right.RepsByStage ?? []));
 

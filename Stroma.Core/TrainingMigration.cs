@@ -1,3 +1,5 @@
+using Stroma.Core.Legacy;
+
 namespace Stroma.Core;
 
 public static class TrainingMigration
@@ -107,22 +109,33 @@ public static class TrainingMigration
     {
         string mode = exercise.ProgressionMode switch
         {
-            TrainingProgression.DURATION or TrainingProgression.DISTANCE => exercise.ProgressionMode,
+            TrainingProgression.DOUBLE or TrainingProgression.DURATION or TrainingProgression.DISTANCE => exercise.ProgressionMode,
             TrainingProgression.MANUAL or "reps" or "sets" => TrainingProgression.MANUAL,
             _ when exercise.LoadUnit == "bodyweight" => TrainingProgression.MANUAL,
             _ => TrainingProgression.CYCLE
         };
-        List<int> reps = new();
         int min = Math.Max(1, exercise.MinReps);
-        for (int target = Math.Max(min, exercise.MaxReps); target > min; target -= 2)
+        List<int>? reps = null;
+        if (mode == TrainingProgression.CYCLE)
         {
-            reps.Add(target);
+            const int REPS_DECREMENT = 2;
+            reps = new List<int>();
+            for (int target = exercise.MaxReps; target > min; target -= REPS_DECREMENT)
+            {
+                reps.Add(target);
+            }
+            reps.Add(min);
         }
-        reps.Add(min);
+        else if (mode == TrainingProgression.MANUAL)
+        {
+            reps = [min];
+        }
         string unit = exercise.LoadUnit is "time" or "bodyweight" ? exercise.LoadUnit : massUnit;
         return new PoolExercise(key, exercise.Name, exercise.Sets, exercise.Weight, exercise.Step,
-            mode == TrainingProgression.CYCLE ? reps : [min], exercise.RestSeconds, unit,
+            reps, exercise.RestSeconds, unit,
             mode, exercise.TargetDurationSeconds, exercise.DurationStep, exercise.TargetDistance,
-            exercise.DistanceStep, exercise.PerDumbbell, exercise.Notes);
+            exercise.DistanceStep, exercise.PerDumbbell, exercise.Notes,
+            mode == TrainingProgression.DOUBLE ? min : null,
+            mode == TrainingProgression.DOUBLE ? Math.Max(min, exercise.MaxReps) : null);
     }
 }

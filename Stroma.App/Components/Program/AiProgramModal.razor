@@ -5,8 +5,8 @@
     <div class="modal-card" @onclick:stopPropagation="true">
         <h2>@(Exercises ? "Импорт пула упражнений" : "Импорт шаблонов тренировок")</h2>
         <div class="actions">
-            <button class="small" @onclick="CopyPromptAsync">Скопировать инструкцию для ИИ</button>
-            <button class="small" @onclick="PickFileAsync">Открыть файл JSON</button>
+            <ActionButton Class="small" OnClick="CopyPromptAsync">Скопировать инструкцию для ИИ</ActionButton>
+            <ActionButton Class="small" OnClick="PickFileAsync">Открыть файл JSON</ActionButton>
         </div>
         @if (_copied)
         {
@@ -45,7 +45,11 @@
                     }
                 </ul>
             }
-            <button class="primary" @onclick="ConfirmAsync">Импортировать</button>
+            @if (_resets.Count > 0)
+            {
+                <label><input type="checkbox" @bind="_confirmed" /> Сбросить прогресс для упражнений — @string.Join(", ", _resets)</label>
+            }
+            <ActionButton Class="primary" Disabled="@(_resets.Count > 0 && !_confirmed)" OnClick="ConfirmAsync">Импортировать</ActionButton>
         }
     </div>
 </div>
@@ -55,7 +59,8 @@
     [Parameter] public EventCallback OnClose { get; set; }
 
     private string _rawInput = "";
-    private bool _copied;
+    private bool _copied, _confirmed;
+    private List<string> _resets = [];
     private TrainingLibrary? _preview;
     private IReadOnlyList<string> _errors = Array.Empty<string>();
 
@@ -84,12 +89,16 @@
 
     private void Preview()
     {
-        (_preview, _errors) = TrainingImport.Parse(_rawInput, State.Training, Exercises);
+        _confirmed = false;
+        (_preview, _errors) = TrainingImport.Parse(_rawInput, State.Training, Exercises, true);
+        _resets = Exercises && _preview != null
+            ? _preview.Exercises.Where(e => TrainingImport.NeedsReset(State.Training, e)).Select(e => e.Name).ToList()
+            : [];
     }
 
     private async Task ConfirmAsync()
     {
-        if (_preview == null)
+        if (_preview == null || (_resets.Count > 0 && !_confirmed))
         {
             return;
         }

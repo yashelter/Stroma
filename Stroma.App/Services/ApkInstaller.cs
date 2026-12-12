@@ -10,10 +10,10 @@ namespace Stroma.App.Services;
 
 public sealed class ApkInstaller : IApkInstaller
 {
-    public Task<string?> InstallAsync(string apkPath)
+    public Task<string?> InstallAsync(string apkPath, CancellationToken ct = default)
     {
 #if ANDROID
-        return Task.Run<string?>(() =>
+        return Task.Run<string?>(async () =>
         {
             try
             {
@@ -30,20 +30,16 @@ public sealed class ApkInstaller : IApkInstaller
 
                 PackageInstaller installer = pm.PackageInstaller;
                 PackageInstaller.SessionParams parameters = new(PackageInstallMode.FullInstall);
-                if (OperatingSystem.IsAndroidVersionAtLeast(31))
-                {
-                    parameters.SetRequireUserAction((int)PackageInstallUserAction.NotRequired);
-                }
-
                 int sessionId = installer.CreateSession(parameters);
-                using (PackageInstaller.Session session = installer.OpenSession(sessionId))
+                try
                 {
+                    using PackageInstaller.Session session = installer.OpenSession(sessionId);
                     long length = new FileInfo(apkPath).Length;
                     using (FileStream input = File.OpenRead(apkPath))
                     using (Stream output = session.OpenWrite("stroma-update", 0, length))
                     {
-                        input.CopyTo(output);
-                        output.Flush();
+                        await input.CopyToAsync(output, ct);
+                        await output.FlushAsync(ct);
                         session.Fsync(output);
                     }
 
@@ -56,21 +52,32 @@ public sealed class ApkInstaller : IApkInstaller
                     }
                     PendingIntent pending = PendingIntent.GetBroadcast(
                         context, sessionId, resultIntent, flags)!;
+                    ct.ThrowIfCancellationRequested();
                     session.Commit(pending.IntentSender!);
+                }
+                catch
+                {
+                    installer.AbandonSession(sessionId);
+                    throw;
                 }
                 return null;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            // PackageInstaller exceptions must be converted to UI status at this platform boundary.
             catch (Exception ex)
             {
                 return "Не удалось запустить установку: " + ex.Message;
             }
-        });
+        }, ct);
 #else
         return Task.Run<string?>(async () =>
         {
             await Launcher.Default.OpenAsync(new OpenFileRequest("Stroma", new ReadOnlyFile(apkPath)));
             return null;
-        });
+        }, ct);
 #endif
     }
 }

@@ -8,82 +8,89 @@
 
 @if (_editing)
 {
-    <div class="panel">
-        <h2>@(_original == null ? "Новое упражнение" : _original.Name)</h2>
-        @if (_original == null)
-        {
-            <label>Взять название из справочника
-                <select @onchange="SelectCatalog">
-                    <option value="">Выберите упражнение</option>
-                    @foreach (ExerciseInfo info in ExerciseCatalog.All(State.CustomExercises))
+    <div class="sheet-backdrop">
+        <div class="sheet-card" role="dialog" aria-modal="true">
+            <div class="sheet-body">
+            <div class="panel">
+                <h2>@(_original == null ? "Новое упражнение" : _original.Name)</h2>
+                @if (_original == null)
+                {
+                    <label>Взять название из справочника
+                        <select @onchange="SelectCatalog">
+                            <option value="">Выберите упражнение</option>
+                            @foreach (ExerciseInfo info in ExerciseCatalog.All(State.CustomExercises))
+                            {
+                                <option value="@info.Name">@info.Name · @info.Muscles</option>
+                            }
+                        </select>
+                    </label>
+                }
+                <div class="form-grid">
+                    <label>Название <input @bind="_name" /></label>
+                    <label>Ключ <input @bind="_key" disabled="@(_original != null)" /></label>
+                    <label>Рабочих подходов <input type="number" min="1" @bind="_sets" /></label>
+                    <label>Отдых, с <input type="number" min="0" @bind="_rest" /></label>
+                    <label>Прогрессия
+                        <select @bind="_mode" @bind:after="ChangeMode">
+                            <option value="cycle">Цикл веса и повторов</option>
+                            <option value="double">Двойная прогрессия (диапазон повторов)</option>
+                            <option value="duration">По времени</option>
+                            <option value="distance">По дистанции</option>
+                            <option value="manual">Ручная</option>
+                        </select>
+                    </label>
+                    <label>Единица нагрузки
+                        <select @bind="_unit">
+                            <option value="kg">Килограммы</option>
+                            <option value="lb">Фунты</option>
+                            <option value="bodyweight">Вес тела</option>
+                            <option value="time">Время</option>
+                        </select>
+                    </label>
+                    @if (_mode == TrainingProgression.CYCLE || _mode == TrainingProgression.MANUAL)
                     {
-                        <option value="@info.Name">@info.Name · @info.Muscles</option>
+                        <label>Стартовый вес <input type="number" min="0" step="any" @bind="_startWeight" /></label>
+                        <label>Шаг веса <input type="number" min="0" step="any" @bind="_step" /></label>
+                        <label>@(_mode == TrainingProgression.CYCLE ? "Повторы по ступеням" : "Повторения")
+                            <input @bind="_reps" placeholder="@(_mode == TrainingProgression.MANUAL ? "10" : DEFAULT_REPS)" />
+                        </label>
                     }
-                </select>
-            </label>
-        }
-        <div class="form-grid">
-            <label>Название <input @bind="_name" /></label>
-            <label>Ключ <input @bind="_key" disabled="@(_original != null)" /></label>
-            <label>Рабочих подходов <input type="number" min="1" @bind="_sets" /></label>
-            <label>Отдых, с <input type="number" min="0" @bind="_rest" /></label>
-            <label>Прогрессия
-                <select @bind="_mode" @bind:after="ChangeMode">
-                    <option value="cycle">Цикл веса и повторов</option>
-                    <option value="double">Двойная прогрессия (диапазон повторов)</option>
-                    <option value="duration">По времени</option>
-                    <option value="distance">По дистанции</option>
-                    <option value="manual">Ручная</option>
-                </select>
-            </label>
-            <label>Единица нагрузки
-                <select @bind="_unit">
-                    <option value="kg">Килограммы</option>
-                    <option value="lb">Фунты</option>
-                    <option value="bodyweight">Вес тела</option>
-                    <option value="time">Время</option>
-                </select>
-            </label>
-            @if (_mode == TrainingProgression.CYCLE || _mode == TrainingProgression.MANUAL)
-            {
-                <label>Стартовый вес <input type="number" min="0" step="any" @bind="_startWeight" /></label>
-                <label>Шаг веса <input type="number" min="0" step="any" @bind="_step" /></label>
-                <label>@(_mode == TrainingProgression.CYCLE ? "Повторы по ступеням" : "Повторения")
-                    <input @bind="_reps" placeholder="12, 10, 8, 6" />
-                </label>
-            }
-            @if (_mode == TrainingProgression.DOUBLE)
-            {
-                <label>Стартовый вес <input type="number" min="0" step="any" @bind="_startWeight" /></label>
-                <label>Шаг веса <input type="number" min="0" step="any" @bind="_step" /></label>
-                <label>Мин. повторов <input type="number" min="1" @bind="_minReps" /></label>
-                <label>Макс. повторов <input type="number" min="1" @bind="_maxReps" /></label>
-            }
-            @if (_mode == TrainingProgression.DURATION)
-            {
-                <label>Длительность, с <input type="number" min="1" @bind="_duration" /></label>
-                <label>Шаг длительности, с <input type="number" min="1" @bind="_durationStep" /></label>
-            }
-            @if (_mode == TrainingProgression.DISTANCE)
-            {
-                <label>Дистанция, м <input type="number" min="0" step="any" @bind="_distance" /></label>
-                <label>Шаг дистанции, м <input type="number" min="0" step="any" @bind="_distanceStep" /></label>
-            }
-            <label><input type="checkbox" @bind="_perDumbbell" /> Вес одной гантели</label>
+                    @if (_mode == TrainingProgression.DOUBLE)
+                    {
+                        <label>Стартовый вес <input type="number" min="0" step="any" @bind="_startWeight" /></label>
+                        <label>Шаг веса <input type="number" min="0" step="any" @bind="_step" /></label>
+                        <label>Мин. повторов <input type="number" min="1" @bind="_minReps" /></label>
+                        <label>Макс. повторов <input type="number" min="1" @bind="_maxReps" /></label>
+                    }
+                    @if (_mode == TrainingProgression.DURATION)
+                    {
+                        <label>Длительность, с <input type="number" min="1" @bind="_duration" /></label>
+                        <label>Шаг длительности, с <input type="number" min="1" @bind="_durationStep" /></label>
+                    }
+                    @if (_mode == TrainingProgression.DISTANCE)
+                    {
+                        <label>Дистанция, м <input type="number" min="0" step="any" @bind="_distance" /></label>
+                        <label>Шаг дистанции, м <input type="number" min="0" step="any" @bind="_distanceStep" /></label>
+                    }
+                    <label><input type="checkbox" @bind="_perDumbbell" /> Вес одной гантели</label>
+                </div>
+                <label>Мышечные группы <input @bind="_muscles" /></label>
+                <label>Заметка <textarea rows="2" @bind="_notes"></textarea></label>
+                @if (NeedsReset)
+                {
+                    <label><input type="checkbox" @bind="_reset" /> Подтверждаю сброс прогресса и новый старт</label>
+                }
+                <div class="actions">
+                    <ActionButton Class="primary" Disabled="@(NeedsReset && !_reset)" OnClick="SaveAsync">Сохранить</ActionButton>
+                    <button @onclick="() => _editing = false" data-dismiss>Отмена</button>
+                </div>
+                @foreach (string error in _errors)
+                {
+                    <p role="alert">@error</p>
+                }
+            </div>
+            </div>
         </div>
-        <label>Заметка <textarea rows="2" @bind="_notes"></textarea></label>
-        @if (_needsReset)
-        {
-            <label><input type="checkbox" @bind="_reset" /> Подтверждаю сброс прогресса и новый старт</label>
-        }
-        <div class="actions">
-            <button class="primary" @onclick="SaveAsync">Сохранить</button>
-            <button @onclick="() => _editing = false">Отмена</button>
-        </div>
-        @foreach (string error in _errors)
-        {
-            <p role="alert">@error</p>
-        }
     </div>
 }
 
@@ -113,6 +120,9 @@
             }
         }
         <button class="small" @onclick="() => Edit(exercise)">Настроить</button>
+        @{ bool used = State.Training.Workouts.Any(w => w.ExerciseKeys.Contains(exercise.Key)); }
+        <ActionButton Class="small danger" Confirm="@(used ? "Удалить упражнение и его прогресс, убрать из шаблонов и удалить опустевшие шаблоны?" : "Удалить упражнение и его прогресс?")"
+                      OnClick="() => State.DeleteExerciseAsync(exercise.Key, used)">Удалить</ActionButton>
     </div>
 }
 
@@ -130,12 +140,14 @@
     private const string DEFAULT_REPS = "12, 10, 8, 6";
 
     private const int DEFAULT_MIN_REPS = 8;
+    private const int DEFAULT_DURATION_SECONDS = 30;
+    private const int DEFAULT_DISTANCE_METERS = 100;
     private const int DEFAULT_MAX_REPS = 12;
 
     private PoolExercise? _original;
-    private bool _editing, _showImport, _perDumbbell, _needsReset, _reset;
+    private bool _editing, _showImport, _perDumbbell, _reset;
     private string _name = "", _key = "", _unit = "", _mode = "", _reps = "", _search = "";
-    private string? _notes;
+    private string? _notes, _muscles;
     private int _sets, _rest, _durationStep, _minReps = DEFAULT_MIN_REPS, _maxReps = DEFAULT_MAX_REPS;
     private int? _duration;
     private decimal _startWeight, _step, _distanceStep;
@@ -163,7 +175,8 @@
         _distanceStep = exercise?.DistanceStep ?? DEFAULT_DISTANCE_STEP;
         _perDumbbell = exercise?.PerDumbbell ?? false;
         _notes = exercise?.Notes;
-        _needsReset = _reset = false;
+        _muscles = exercise?.Muscles;
+        _reset = false;
         _errors = Array.Empty<string>();
     }
 
@@ -178,6 +191,19 @@
 
     private void ChangeMode()
     {
+        if (_mode == TrainingProgression.DURATION)
+        {
+            _duration ??= DEFAULT_DURATION_SECONDS;
+            _unit = "time";
+        }
+        else if (_unit == "time")
+        {
+            _unit = State.Profile.Units;
+        }
+        if (_mode == TrainingProgression.DISTANCE)
+        {
+            _distance ??= DEFAULT_DISTANCE_METERS;
+        }
         if (_mode == TrainingProgression.MANUAL && _reps.Contains(','))
         {
             _reps = _reps.Split(',', 2)[0];
@@ -191,6 +217,24 @@
             if (_minReps <= 0) { _minReps = DEFAULT_MIN_REPS; }
             if (_maxReps < _minReps) { _maxReps = Math.Max(DEFAULT_MAX_REPS, _minReps); }
         }
+    }
+
+    private bool NeedsReset => _original != null && TrainingImport.NeedsReset(State.Training,
+        BuildExercise(_original.Key, _reps.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(value => int.TryParse(value, out int target) ? target : 0).ToList()));
+
+    private PoolExercise BuildExercise(string key, List<int>? reps)
+    {
+        bool duration = _mode == TrainingProgression.DURATION;
+        bool distance = _mode == TrainingProgression.DISTANCE;
+        bool strength = !duration && !distance;
+        return new PoolExercise(key, _name.Trim(), _sets, strength ? _startWeight : 0, strength ? _step : 1,
+            _mode is TrainingProgression.CYCLE or TrainingProgression.MANUAL ? reps : null,
+            _rest, duration ? "time" : _unit, _mode, duration ? _duration : null, _durationStep,
+            distance ? _distance : null, _distanceStep, strength && _perDumbbell, _notes,
+            MinReps: _mode == TrainingProgression.DOUBLE ? _minReps : null,
+            MaxReps: _mode == TrainingProgression.DOUBLE ? _maxReps : null,
+            Muscles: string.IsNullOrWhiteSpace(_muscles) ? null : _muscles.Trim());
     }
 
     private async Task SaveAsync()
@@ -208,7 +252,7 @@
                 }
                 reps.Add(target);
             }
-            if (_mode == TrainingProgression.MANUAL && reps.Count > 1)
+            if (_mode == TrainingProgression.MANUAL && reps.Count != 1)
             {
                 _errors = new[] { "Для ручной нагрузки укажите одно число повторов." };
                 return;
@@ -226,12 +270,8 @@
             _errors = new[] { "Упражнение с таким ключом уже есть в пуле." };
             return;
         }
-        PoolExercise exercise = new(key, _name, _sets, _startWeight, _step, reps,
-            _rest, _unit, _mode, _duration, _durationStep, _distance, _distanceStep, _perDumbbell, _notes,
-            MinReps: _mode == TrainingProgression.DOUBLE ? _minReps : null,
-            MaxReps: _mode == TrainingProgression.DOUBLE ? _maxReps : null);
-        _needsReset = _original != null && !TrainingImport.SameSettings(_original, exercise);
-        (TrainingLibrary? next, _errors) = TrainingImport.MergeExercises(new[] { exercise }, State.Training, _needsReset && _reset);
+        PoolExercise exercise = BuildExercise(key, reps);
+        (TrainingLibrary? next, _errors) = TrainingImport.MergeExercises(new[] { exercise }, State.Training, NeedsReset && _reset);
         if (next != null && await State.SaveTrainingAsync(next))
         {
             _editing = false;

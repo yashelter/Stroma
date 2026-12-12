@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace Stroma.Core;
+namespace Stroma.Core.Legacy;
+
+// Retained for compatibility with the original ProgramDocument format.
 
 public static class AiProgramCodec
 {
@@ -22,7 +24,7 @@ public static class AiProgramCodec
         string limitations = string.IsNullOrWhiteSpace(profile?.Limitations) ? "нет" : profile!.Limitations!;
 
         return
-$@"Я использую тренировочное приложение SPORT. Мне нужно создать или обновить программу тренировок.
+$@"Я использую тренировочное приложение Stroma. Мне нужно создать или обновить программу тренировок.
 
 Мои параметры:
 - Цель: {goal}

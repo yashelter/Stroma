@@ -2,6 +2,11 @@ namespace Stroma.App.Services;
 
 public sealed class RestTimerService : IRestTimerService
 {
+#if ANDROID
+    private const string NOTIFICATIONS_REQUESTED = "stroma_notifications_requested";
+    private const int NOTIFICATIONS_REQUEST_CODE = 1001;
+    private bool _platformStarted;
+#endif
     private const string PrefEndTicks = "sport_rest_end_utc";
     private const string PrefPausedSeconds = "sport_rest_paused_sec";
 
@@ -43,6 +48,17 @@ public sealed class RestTimerService : IRestTimerService
     public void Start(int seconds)
     {
         if (seconds <= 0) { Skip(); return; }
+#if ANDROID
+        if (OperatingSystem.IsAndroidVersionAtLeast(33) && Platform.CurrentActivity is { } activity &&
+            !Preferences.Default.Get(NOTIFICATIONS_REQUESTED, false))
+        {
+            Preferences.Default.Set(NOTIFICATIONS_REQUESTED, true);
+            if (activity.CheckSelfPermission(global::Android.Manifest.Permission.PostNotifications) != global::Android.Content.PM.Permission.Granted)
+            {
+                activity.RequestPermissions([global::Android.Manifest.Permission.PostNotifications], NOTIFICATIONS_REQUEST_CODE);
+            }
+        }
+#endif
         _pausedSeconds = null;
         _endUtc = DateTimeOffset.UtcNow.AddSeconds(seconds);
         SavePrefs();
@@ -107,8 +123,12 @@ public sealed class RestTimerService : IRestTimerService
                     {
                         _endUtc = null;
                         ClearPrefs();
-                        StopPlatformService();
-                        NotifyLocalFallback();
+#if ANDROID
+                        if (!_platformStarted && Vibration.Default.IsSupported)
+                        {
+                            Vibration.Default.Vibrate(TimeSpan.FromMilliseconds(250));
+                        }
+#endif
                         Completed?.Invoke();
                     }
                     Changed?.Invoke();
@@ -118,43 +138,34 @@ public sealed class RestTimerService : IRestTimerService
         catch (OperationCanceledException) { }
     }
 
-    private static void NotifyLocalFallback()
+    private void StartPlatformService(DateTimeOffset endUtc)
     {
 #if ANDROID
-        // Handled by RestTimerForegroundService when in background; vibrate in foreground too
-        try { Vibration.Default.Vibrate(TimeSpan.FromMilliseconds(250)); } catch { }
-#endif
-    }
-
-    private static void StartPlatformService(DateTimeOffset endUtc)
-    {
-#if ANDROID
+        global::Android.Content.Context context = global::Android.App.Application.Context;
+        using global::Android.Content.Intent intent = new(context, typeof(Platforms.Android.RestTimerForegroundService));
+        intent.SetAction(Platforms.Android.RestTimerForegroundService.ActionStart);
+        intent.PutExtra(Platforms.Android.RestTimerForegroundService.ExtraEndUtcTicks, endUtc.UtcTicks);
         try
         {
-            var context = global::Android.App.Application.Context;
-            var intent = new global::Android.Content.Intent(context, typeof(Platforms.Android.RestTimerForegroundService));
-            intent.SetAction(Platforms.Android.RestTimerForegroundService.ActionStart);
-            intent.PutExtra(Platforms.Android.RestTimerForegroundService.ExtraEndUtcTicks, endUtc.UtcTicks);
-            if (OperatingSystem.IsAndroidVersionAtLeast(26))
-                context.StartForegroundService(intent);
-            else
-                context.StartService(intent);
+            _platformStarted = context.StartForegroundService(intent) != null;
         }
-        catch { }
+        catch (Java.Lang.IllegalStateException)
+        {
+            _platformStarted = false;
+        }
+        catch (Java.Lang.SecurityException)
+        {
+            _platformStarted = false;
+        }
 #endif
     }
 
     private static void StopPlatformService()
     {
 #if ANDROID
-        try
-        {
-            var context = global::Android.App.Application.Context;
-            var intent = new global::Android.Content.Intent(context, typeof(Platforms.Android.RestTimerForegroundService));
-            intent.SetAction(Platforms.Android.RestTimerForegroundService.ActionStop);
-            context.StartService(intent);
-        }
-        catch { }
+        global::Android.Content.Context context = global::Android.App.Application.Context;
+        using global::Android.Content.Intent intent = new(context, typeof(Platforms.Android.RestTimerForegroundService));
+        context.StopService(intent);
 #endif
     }
 

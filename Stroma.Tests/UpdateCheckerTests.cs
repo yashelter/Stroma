@@ -62,4 +62,63 @@ public sealed class UpdateCheckerTests
         releases.Add(Release("v9.0.0"));
         Assert.Null(UpdateChecker.FindUpdate(Json(releases.ToArray()), "1.0.0"));
     }
+
+    [Fact]
+    public async Task FailedDownloadRemovesPartialFileAsync()
+    {
+        using HttpClient client = new(new DownloadHandler());
+        ReleaseAsset asset = new("test.apk", "https://example.com/test.apk", 1);
+        string destination = Path.GetTempFileName();
+        try
+        {
+            await Assert.ThrowsAsync<IOException>(() =>
+                UpdateChecker.DownloadAsync(client, asset, destination, new FailingProgress()));
+            Assert.False(File.Exists(destination + ".download"));
+            Assert.Equal(0, new FileInfo(destination).Length);
+        }
+        finally
+        {
+            File.Delete(destination);
+            File.Delete(destination + ".download");
+        }
+    }
+
+    [Fact]
+    public async Task CancelledDownloadRemovesPartialFileAsync()
+    {
+        using CancellationTokenSource cancellation = new();
+        using HttpClient client = new(new DownloadHandler());
+        ReleaseAsset asset = new("test.apk", "https://example.com/test.apk", 1);
+        string destination = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                UpdateChecker.DownloadAsync(client, asset, destination, new CancelProgress(cancellation), cancellation.Token));
+            Assert.False(File.Exists(destination + ".download"));
+            Assert.False(File.Exists(destination));
+        }
+        finally
+        {
+            File.Delete(destination);
+            File.Delete(destination + ".download");
+        }
+    }
+
+    private sealed class CancelProgress(CancellationTokenSource cancellation) : IProgress<int>
+    {
+        public void Report(int value) => cancellation.Cancel();
+    }
+
+    private sealed class DownloadHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent([1]) });
+        }
+    }
+
+    private sealed class FailingProgress : IProgress<int>
+    {
+        public void Report(int value) => throw new IOException();
+    }
 }

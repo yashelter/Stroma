@@ -2,7 +2,7 @@
 @inject IRestTimerService Timer
 
 @{
-    ExerciseInfo info = ExerciseCatalog.Find(Exercise.Name, State.CustomExercises);
+    ExerciseInfo info = ExerciseCatalog.Find(Exercise.Name, State.CustomExercises, Exercise.CanonicalKey);
     List<SetInput> exSets = State.ActiveWorkout!.Sets.Where(s => s.ExerciseId == Exercise.Id).ToList();
     int workingCount = exSets.Count(s => !s.Warmup);
     bool isSkipped = State.ActiveWorkout.SkippedExerciseIds?.Contains(Exercise.Id) == true;
@@ -14,7 +14,7 @@
     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:.5rem;">
         <div>
             <p class="eyebrow">
-                @info.Muscles
+                @(Exercise.Muscles ?? info.Muscles)
                 @if (Exercise.PerDumbbell) { <span> · ЗА 1 ГАНТЕЛЬ</span> }
                 @if (!string.IsNullOrWhiteSpace(Exercise.SupersetGroup)) { <span> · СУПЕРСЕТ @Exercise.SupersetGroup</span> }
             </p>
@@ -70,37 +70,44 @@
         </div>
     </div>
 
-    <div class="sliders">
-        <div class="slider-row">
-            <span class="slider-label">Вес, @TrainingTargetText.Unit(LoadUnit)</span>
-            <button type="button" class="btn-minus" aria-label="Уменьшить вес" @onclick="() => _weight = Math.Max(0, _weight - step)">−</button>
-            <input type="range" min="0" max="@maxSliderWeight" step="@step" @bind="_weight" @bind:event="oninput" />
-            <button type="button" class="btn-plus" aria-label="Увеличить вес" @onclick="() => _weight += step">+</button>
-            <input type="number" min="0" step="@step" @bind="_weight" />
+    @if (Exercise.ProgressionMode is not (TrainingProgression.DURATION or TrainingProgression.DISTANCE))
+    {
+        <div class="sliders">
+            <div class="slider-row">
+                <span class="slider-label">Вес, @TrainingTargetText.Unit(LoadUnit)</span>
+                <button type="button" class="btn-minus" aria-label="Уменьшить вес" @onclick="() => _weight = Math.Max(0, _weight - step)">−</button>
+                <input type="range" min="0" max="@maxSliderWeight.ToString(System.Globalization.CultureInfo.InvariantCulture)" step="@step.ToString(System.Globalization.CultureInfo.InvariantCulture)" @bind="_weight" @bind:event="oninput" />
+                <button type="button" class="btn-plus" aria-label="Увеличить вес" @onclick="() => _weight += step">+</button>
+                <input type="number" min="0" step="any" inputmode="decimal" @bind="_weight" />
+            </div>
+
+            <div class="slider-row">
+                <span class="slider-label">Повторения</span>
+                <button type="button" class="btn-minus" aria-label="Уменьшить повторения" @onclick="() => _reps = Math.Max(0, _reps - 1)">−</button>
+                <input type="range" min="0" max="@Math.Max(50, Math.Max(Exercise.MaxReps, _reps))" step="1" @bind="_reps" @bind:event="oninput" />
+                <button type="button" class="btn-plus" aria-label="Увеличить повторения" @onclick="() => _reps++">+</button>
+                <input type="number" min="0" step="1" @bind="_reps" />
+            </div>
+
         </div>
 
-        <div class="slider-row">
-            <span class="slider-label">Повторения</span>
-            <button type="button" class="btn-minus" aria-label="Уменьшить повторения" @onclick="() => _reps = Math.Max(0, _reps - 1)">−</button>
-            <input type="range" min="0" max="@Math.Max(50, Math.Max(Exercise.MaxReps, _reps))" step="1" @bind="_reps" @bind:event="oninput" />
-            <button type="button" class="btn-plus" aria-label="Увеличить повторения" @onclick="() => _reps++">+</button>
-            <input type="number" min="0" step="1" @bind="_reps" />
-        </div>
-
-    </div>
-
+    }
     @if (Exercise.ProgressionMode == "duration")
     {
         <div class="inline-row" style="justify-content:space-between;margin:.4rem 0;">
             <span>Фактическая длительность, с</span>
-            <input type="number" min="0" class="compact-num" @bind="_durationSeconds" />
+            <button @onclick="() => _durationSeconds = Math.Max(0, (_durationSeconds ?? 0) - Exercise.DurationStep)">−</button>
+            <input type="number" min="0" step="any" class="compact-num" @bind="_durationSeconds" />
+            <button @onclick="() => _durationSeconds = (_durationSeconds ?? 0) + Exercise.DurationStep">+</button>
         </div>
     }
     @if (Exercise.ProgressionMode == "distance")
     {
         <div class="inline-row" style="justify-content:space-between;margin:.4rem 0;">
             <span>Фактическая дистанция, м</span>
-            <input type="number" min="0" class="compact-num" @bind="_distance" />
+            <button @onclick="() => _distance = Math.Max(0, (_distance ?? 0) - Exercise.DistanceStep)">−</button>
+            <input type="number" min="0" step="any" class="compact-num" @bind="_distance" />
+            <button @onclick="() => _distance = (_distance ?? 0) + Exercise.DistanceStep">+</button>
         </div>
     }
 
@@ -126,6 +133,10 @@
     }
 
     <div class="actions">
+        @if (_invalid)
+        {
+            <p role="alert">Укажите положительный результат подхода и проверьте вес.</p>
+        }
         <button class="primary wide" disabled="@(isSkipped || _savingSet)" @onclick="CompleteSetAsync">
             @(_editingSetId.HasValue ? "Сохранить изменения подхода" : "Завершить подход")
         </button>
@@ -140,7 +151,7 @@
         {
             <button class="small" @onclick="() => _showReplace = !_showReplace">Заменить</button>
         }
-        <button class="small" @onclick="() => State.SkipOrReplaceExerciseAsync(Exercise.Id)">Пропустить</button>
+        <ActionButton Class="small" OnClick="ToggleSkipAsync">@(isSkipped ? "Вернуть упражнение" : "Пропустить")</ActionButton>
         @if (_editingSetId.HasValue)
         {
             <button class="small quiet" @onclick="CancelEdit">Отмена правки</button>
@@ -185,14 +196,12 @@
                         @if (s.Pain) { <span class="badge warn" style="margin-left:.3rem;">боль</span> }
                         @if (s.TechniqueIssue) { <span class="badge warn" style="margin-left:.3rem;">техника</span> }
                         <span style="margin-left:.4rem;">
-                            @s.Weight @TrainingTargetText.Unit(LoadUnit) × @s.Reps
-                            @if (s.DurationSeconds.HasValue) { <span> · @s.DurationSeconds с</span> }
-                            @if (s.Distance.HasValue) { <span> · @s.Distance м</span> }
+                            @TrainingTargetText.Set(s, Exercise.ProgressionMode, LoadUnit)
                         </span>
                     </div>
                     <div class="actions" style="margin:0;">
                         <button class="small" @onclick="() => BeginEdit(s)">Изм.</button>
-                        <button class="small danger" @onclick="() => State.DeleteSetAsync(State.ActiveWorkout!.Id, s.Id)">×</button>
+                        <ActionButton Class="small danger" Confirm="Удалить подход?" OnClick="() => DeleteAsync(s.Id)">×</ActionButton>
                     </div>
                 </div>
             }
@@ -213,7 +222,28 @@
     private bool _warmup, _pain, _technique, _showReplace;
     private string _replaceKey = "";
     private bool _replaceError;
+    private bool _invalid;
     private bool _savingSet;
+
+    private async Task ToggleSkipAsync()
+    {
+        if (await State.SkipOrReplaceExerciseAsync(Exercise.Id) && State.ActiveWorkout?.SkippedExerciseIds?.Contains(Exercise.Id) == true)
+        {
+            await OnSetSaved.InvokeAsync();
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        if (_editingSetId == id)
+        {
+            CancelEdit();
+        }
+        if (State.ActiveWorkout is WorkoutDocument active)
+        {
+            await State.DeleteSetAsync(active.Id, id);
+        }
+    }
 
     private string LoadUnit => Exercise.ProgressRevision.HasValue ? Exercise.LoadUnit : State.Profile.Units;
 
@@ -231,11 +261,12 @@
 
     private void ResetToDefaults()
     {
+        _invalid = false;
         SetInput? last = State.ActiveWorkout?.Sets.LastOrDefault(s => s.ExerciseId == Exercise.Id && !s.Warmup);
         _weight = last?.Weight ?? Exercise.Weight;
         _reps = last?.Reps ?? Exercise.MinReps;
-        _durationSeconds = Exercise.TargetDurationSeconds;
-        _distance = Exercise.TargetDistance;
+        _durationSeconds = last?.DurationSeconds ?? Exercise.TargetDurationSeconds;
+        _distance = last?.Distance ?? Exercise.TargetDistance;
         _rir = null;
         _warmup = _pain = _technique = false;
     }
@@ -271,7 +302,13 @@
 
     private async Task CompleteSetAsync()
     {
-        if (_savingSet || _weight < 0 || _reps < 0)
+        _invalid = _weight < 0 || _reps < 0 || _durationSeconds < 0 || _distance < 0 || (Exercise.ProgressionMode switch
+        {
+            TrainingProgression.DURATION => _durationSeconds is null or <= 0,
+            TrainingProgression.DISTANCE => _distance is null or <= 0,
+            _ => _reps == 0
+        });
+        if (_savingSet || _invalid)
         {
             return;
         }
@@ -318,11 +355,15 @@
                 return;
             }
 
-            if (!_warmup && Exercise.RestSeconds > 0)
+            if (!newSet.Warmup && Exercise.RestSeconds > 0)
             {
                 Timer.Start(Exercise.RestSeconds);
             }
 
+            if (newSet.Warmup)
+            {
+                ResetToDefaults();
+            }
             _warmup = _pain = _technique = false;
             _rir = null;
             await OnSetSaved.InvokeAsync();
@@ -358,7 +399,7 @@
         WorkoutDocument active = State.ActiveWorkout!;
         string key = TrainingMigration.HistoryKey(active, Exercise, State.Training.LegacyKeys);
         (WorkoutDocument Workout, ExercisePlan Plan)? attempt = TrainingProgression.FindPreviousAttempt(
-            State.History, key, active with { CompletedAt = active.StartedAt }, State.Training.LegacyKeys);
+            State.History, key, active with { CompletedAt = DateTimeOffset.MaxValue }, State.Training.LegacyKeys);
         if (attempt is not { } previous)
         {
             return ("Нет данных", null);
@@ -381,7 +422,7 @@
         SetInput? set = prevWorking.Skip(setIndex).FirstOrDefault();
         if (set == null)
         {
-            return ("Нет данных", summary);
+            return ("Дополнительный подход", summary);
         }
         string result = previous.Plan.ProgressionMode switch
         {

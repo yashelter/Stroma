@@ -15,6 +15,7 @@ else
             </circle>
         }
     </svg>
+    <small>Мин. @Values.Min(x => x.Value) · Макс. @Values.Max(x => x.Value)</small>
     <p class="muted">@Title: <strong>@PointLabel(Math.Min(_selected, Values.Count - 1))</strong></p>
 }
 
@@ -22,6 +23,16 @@ else
     [Parameter] public IReadOnlyList<ChartPoint> Values { get; set; } = Array.Empty<ChartPoint>();
     [Parameter] public string Title { get; set; } = "";
     private int _selected;
+    private ChartPoint[] _previous = [];
+
+    protected override void OnParametersSet()
+    {
+        if (!_previous.SequenceEqual(Values))
+        {
+            _previous = Values.ToArray();
+            _selected = Values.Count - 1;
+        }
+    }
 
     private int X(int index)
     {
@@ -33,7 +44,7 @@ else
     {
         decimal min = Values.Min(x => x.Value);
         decimal max = Values.Max(x => x.Value);
-        return 108 - (int)((Values[index].Value - min) / Math.Max(1m, max - min) * 94);
+        return max == min ? 60 : 108 - (int)((Values[index].Value - min) / (max - min) * 94);
     }
 
     private string PointLabel(int index) => $"{Values[index].At.ToLocalTime():dd.MM.yyyy}: {Values[index].Value:0.##}";

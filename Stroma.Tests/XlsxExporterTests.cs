@@ -58,21 +58,42 @@ public sealed class XlsxExporterTests
         Assert.Equal(22.5m, exSheet[1][10]);
         Assert.Equal("8–12", exSheet[1][11]);
 
-        List<object?[]> sessions = sheets.Single(s => s.Name == "Sessions").Rows;
-        Assert.Equal("IsDeload", sessions[0][11]);
+        List<object?[]> sessions = sheets.Single(s => s.Name == "Тренировки").Rows;
+        Assert.Equal("Разгрузка", sessions[0][11]);
         Assert.Equal(true, sessions[1][11]);
         Assert.Equal(2, sessions[1][12]);
         Assert.Equal(5, sessions[1][13]);
         Assert.Equal("4–5", sessions[1][14]);
 
-        List<object?[]> sets = sheets.Single(s => s.Name == "Sets").Rows;
+        List<object?[]> sets = sheets.Single(s => s.Name == "Подходы").Rows;
         Assert.Equal("RIR", sets[0][16]);
         Assert.Equal(2, sets[1][16]);
 
-        List<object?[]> ai = sheets.Single(s => s.Name == "AI_Context").Rows;
-        Assert.Contains(ai, r => Equals(r[0], "MesocycleNumber") && Equals(r[1], 2));
-        Assert.Contains(ai, r => Equals(r[0], "MesocycleWeek") && Equals(r[1], "3/5"));
-        Assert.Contains(ai, r => Equals(r[0], "MesocycleIsDeload") && Equals(r[1], false));
-        Assert.Contains(ai, r => Equals(r[0], "MesocycleTargetRir") && Equals(r[1], "2"));
+        List<object?[]> ai = sheets.Single(s => s.Name == "Контекст для ИИ").Rows;
+        Assert.Contains(ai, r => Equals(r[0], "Номер мезоцикла") && Equals(r[1], 2));
+        Assert.Contains(ai, r => Equals(r[0], "Неделя мезоцикла") && Equals(r[1], "3/5"));
+        Assert.Contains(ai, r => Equals(r[0], "Разгрузочная неделя") && Equals(r[1], false));
+        Assert.Contains(ai, r => Equals(r[0], "Целевой RIR мезоцикла") && Equals(r[1], "2"));
+    }
+
+    [Fact]
+    public void MetricRowsOmitWeightsAndRepetitionsAndTextIsSafeXml()
+    {
+        PoolExercise timed = new("plank", "Планка", 1, Mode: TrainingProgression.DURATION, DurationSeconds: 30);
+        PoolExercise distance = new("swim", "Плавание", 1, Mode: TrainingProgression.DISTANCE, Distance: 100);
+        ProfileInput profile = new("\u0000=И\u000Bм\u001Fя💪", null, null, 45.359237m, "Сила", "UTC", Units: "lb");
+        SportBackup backup = new(2, DateTimeOffset.UtcNow, profile, [], [], [], [], [], [], new([timed, distance], [], new()));
+        List<(string Name, List<object?[]> Rows)> sheets = XlsxExporter.BuildSheets(backup);
+        Assert.Contains(sheets[0].Rows, r => Equals(r[0], "Weight_lb") && Equals(r[1], 100m));
+        Assert.All(sheets.Single(s => s.Name == "Упражнения").Rows.Skip(1), row =>
+        {
+            Assert.Null(row[9]);
+            Assert.Null(row[10]);
+            Assert.Null(row[11]);
+        });
+        using MemoryStream stream = new(XlsxExporter.Export(backup));
+        using ZipArchive archive = new(stream, ZipArchiveMode.Read);
+        using Stream sheet = archive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        Assert.Contains("'=Имя💪", System.Xml.Linq.XDocument.Load(sheet).Root!.Value);
     }
 }

@@ -8,16 +8,30 @@ public sealed class SqliteSportRepository(string dbPath) : ISportRepository
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private readonly string _connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath, Mode = SqliteOpenMode.ReadWriteCreate }.ToString();
 
-    private SqliteConnection CreateConnection() => new(_connectionString);
+    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken ct)
+    {
+        SqliteConnection connection = new(_connectionString);
+        try
+        {
+            await connection.OpenAsync(ct);
+            await using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;";
+            await command.ExecuteNonQueryAsync(ct);
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+    }
 
     public async Task InitializeAsync(CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
 
         const string sql = @"
 PRAGMA journal_mode=WAL;
-PRAGMA foreign_keys=ON;
 
 CREATE TABLE IF NOT EXISTS profile (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -112,7 +126,29 @@ CREATE TABLE IF NOT EXISTS custom_exercises (
         await cmd.ExecuteNonQueryAsync(ct);
 
         await EnsureSetsRirColumnAsync(conn, ct);
+        await MigrateBodyMassAsync(conn, ct);
     }
+
+    private async Task MigrateBodyMassAsync(SqliteConnection conn, CancellationToken ct)
+    {
+        await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+        ProfileInput profile = await GetProfileAsync(ct);
+        if (profile is { Units: "lb", BodyMassInKg: false })
+        {
+            await SaveProfileAsync(conn, tx, ConvertProfileToKg(profile), ct);
+            foreach (MeasurementInput measurement in await GetMeasurementsAsync(ct))
+            {
+                await AddMeasurementAsync(conn, tx, ConvertMeasurementToKg(measurement), ct);
+            }
+        }
+        await tx.CommitAsync(ct);
+    }
+
+    private static ProfileInput ConvertProfileToKg(ProfileInput profile) =>
+        profile with { Weight = ProgressAnalytics.ConvertMass(profile.Weight, "lb", "kg"), BodyMassInKg = true };
+
+    private static MeasurementInput ConvertMeasurementToKg(MeasurementInput measurement) =>
+        measurement with { Weight = ProgressAnalytics.ConvertMass(measurement.Weight, "lb", "kg") };
 
     private static async Task EnsureSetsRirColumnAsync(SqliteConnection conn, CancellationToken ct)
     {
@@ -140,8 +176,7 @@ CREATE TABLE IF NOT EXISTS custom_exercises (
 
     public async Task<ProfileInput> GetProfileAsync(CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT document_json FROM profile WHERE id = 1";
         object? raw = await cmd.ExecuteScalarAsync(ct);
@@ -155,9 +190,17 @@ CREATE TABLE IF NOT EXISTS custom_exercises (
 
     public async Task SaveProfileAsync(ProfileInput profile, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await SaveProfileAsync(conn, null, profile, ct);
+    }
+
+    public async Task SaveInitialProfileAsync(ProfileInput profile, MeasurementInput measurement, CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
+        await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+        await SaveProfileAsync(conn, tx, profile, ct);
+        await AddMeasurementAsync(conn, tx, measurement, ct);
+        await tx.CommitAsync(ct);
     }
 
     private static async Task SaveProfileAsync(SqliteConnection conn, SqliteTransaction? tx, ProfileInput profile, CancellationToken ct)
@@ -168,14 +211,13 @@ CREATE TABLE IF NOT EXISTS custom_exercises (
 INSERT INTO profile (id, version, document_json) VALUES (1, @v, @json)
 ON CONFLICT(id) DO UPDATE SET version = excluded.version, document_json = excluded.document_json;";
         cmd.Parameters.AddWithValue("@v", profile.Version);
-        cmd.Parameters.AddWithValue("@json", JsonSerializer.Serialize(profile, JsonOptions));
+        cmd.Parameters.AddWithValue("@json", JsonSerializer.Serialize(profile with { BodyMassInKg = true }, JsonOptions));
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
     public async Task<IReadOnlyList<ProgramDocument>> GetProgramsAsync(CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = @"
 SELECT p.document_json FROM programs p
@@ -194,8 +236,7 @@ ORDER BY p.is_active DESC, p.created_at DESC;";
 
     public async Task<ProgramDocument?> GetActiveProgramAsync(CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT document_json FROM programs WHERE is_active = 1 ORDER BY version DESC LIMIT 1";
         object? raw = await cmd.ExecuteScalarAsync(ct);
@@ -209,8 +250,7 @@ ORDER BY p.is_active DESC, p.created_at DESC;";
 
     public async Task SaveProgramAsync(ProgramDocument program, bool setActive = true, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
         await SaveProgramAsync(conn, tx, program, setActive, ct);
         await tx.CommitAsync(ct);
@@ -243,8 +283,7 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
 
     public async Task<TrainingLibrary> GetTrainingLibraryAsync(CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteCommand read = conn.CreateCommand();
         read.CommandText = "SELECT document_json FROM training_library WHERE id = 1;";
         if (await read.ExecuteScalarAsync(ct) is string json)
@@ -261,9 +300,30 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
 
     public async Task<bool> TrySaveTrainingLibraryAsync(TrainingLibrary library, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
+        return await TrySaveTrainingLibraryAsync(conn, null, library, ct);
+    }
+
+    public async Task<bool> TryApplyRecommendationAsync(TrainingLibrary library, WorkoutDocument workout, CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
+        await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+        WorkoutDocument? current = await ReadWorkoutTxAsync(conn, tx, workout.Id, ct);
+        if (current?.CompletedAt == null || current.Version + 1 != workout.Version ||
+            !await TrySaveTrainingLibraryAsync(conn, tx, library, ct))
+        {
+            return false;
+        }
+        await UpsertWorkoutRowAsync(conn, tx, workout, ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    private static async Task<bool> TrySaveTrainingLibraryAsync(SqliteConnection conn, SqliteTransaction? tx,
+        TrainingLibrary library, CancellationToken ct)
+    {
         await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = "UPDATE training_library SET version = @next, document_json = @json WHERE id = 1 AND version = @current;";
         cmd.Parameters.AddWithValue("@current", library.Version);
         cmd.Parameters.AddWithValue("@next", library.Version + 1);
@@ -283,8 +343,7 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
 
     public async Task<WorkoutDocument?> GetActiveWorkoutAsync(CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT document_json FROM workouts WHERE completed_at IS NULL ORDER BY started_at DESC LIMIT 1";
         object? raw = await cmd.ExecuteScalarAsync(ct);
@@ -293,8 +352,7 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
 
     public async Task<WorkoutDocument?> GetWorkoutByIdAsync(Guid id, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT document_json FROM workouts WHERE id = @id";
         cmd.Parameters.AddWithValue("@id", id.ToString());
@@ -304,8 +362,7 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
 
     public async Task<IReadOnlyList<WorkoutDocument>> GetWorkoutHistoryAsync(CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT document_json FROM workouts ORDER BY started_at DESC";
         List<WorkoutDocument> list = new();
@@ -318,16 +375,47 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
         return list;
     }
 
+    public Task DeleteWorkoutAsync(Guid workoutId, CancellationToken ct = default) =>
+        DeleteAsync("DELETE FROM workouts WHERE id = @id", workoutId, ct);
+
+    public async Task DiscardActiveWorkoutAsync(CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
+        await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM workouts WHERE id = (SELECT id FROM workouts WHERE completed_at IS NULL ORDER BY started_at DESC LIMIT 1)";
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public Task DeleteMeasurementAsync(Guid id, CancellationToken ct = default) =>
+        DeleteAsync("DELETE FROM body_measurements WHERE id = @id", id, ct);
+
+    public Task DeleteCardioAsync(Guid id, CancellationToken ct = default) =>
+        DeleteAsync("DELETE FROM cardio_sessions WHERE id = @id", id, ct);
+
+    public Task DeleteNutritionAsync(Guid id, CancellationToken ct = default) =>
+        DeleteAsync("DELETE FROM nutrition_entries WHERE id = @id", id, ct);
+
+    private async Task DeleteAsync(string sql, Guid id, CancellationToken ct)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
+        await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.AddWithValue("@id", id.ToString());
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     public async Task SaveWorkoutAsync(WorkoutDocument workout, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        LegacyExerciseKeys? legacyKeys = workout.Sets.Count > 0 && workout.Plan.Exercises.Any(e => !e.ProgressRevision.HasValue)
+            ? (await GetTrainingLibraryAsync(ct)).LegacyKeys
+            : null;
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
-        await SaveWorkoutAsync(conn, tx, workout, ct);
+        await SaveWorkoutAsync(conn, tx, workout, legacyKeys, ct);
         await tx.CommitAsync(ct);
     }
 
-    private static async Task SaveWorkoutAsync(SqliteConnection conn, SqliteTransaction tx, WorkoutDocument workout, CancellationToken ct)
+    private static async Task SaveWorkoutAsync(SqliteConnection conn, SqliteTransaction tx, WorkoutDocument workout, LegacyExerciseKeys? legacyKeys, CancellationToken ct)
     {
         await UpsertWorkoutRowAsync(conn, tx, workout, ct);
 
@@ -340,15 +428,15 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
         for (int i = 0; i < workout.Sets.Count; i++)
         {
             SetInput s = workout.Sets[i];
-            string? key = workout.Plan.Exercises.FirstOrDefault(e => e.Id == s.ExerciseId)?.CanonicalKey;
+            ExercisePlan? plan = workout.Plan.Exercises.Find(e => e.Id == s.ExerciseId);
+            string? key = plan == null ? null : TrainingMigration.HistoryKey(workout, plan, legacyKeys);
             await InsertSetRowAsync(conn, tx, workout.Id, s, key, i, ct);
         }
     }
 
     public async Task UpsertSetAsync(Guid workoutId, SetInput set, string? canonicalKey = null, int orderIndex = 0, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
 
         WorkoutDocument? workout = await ReadWorkoutTxAsync(conn, tx, workoutId, ct);
@@ -368,8 +456,7 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
 
     public async Task DeleteSetAsync(Guid workoutId, Guid setId, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
 
         WorkoutDocument? workout = await ReadWorkoutTxAsync(conn, tx, workoutId, ct);
@@ -398,8 +485,7 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
 
     public async Task AddMeasurementAsync(MeasurementInput item, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await AddMeasurementAsync(conn, null, item, ct);
     }
 
@@ -424,8 +510,7 @@ ON CONFLICT(id) DO UPDATE SET at = excluded.at, weight = excluded.weight, waist 
 
     public async Task AddCardioAsync(CardioInput item, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await AddCardioAsync(conn, null, item, ct);
     }
 
@@ -451,8 +536,7 @@ ON CONFLICT(id) DO UPDATE SET at = excluded.at, type = excluded.type, minutes = 
 
     public async Task AddNutritionAsync(NutritionInput item, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await AddNutritionAsync(conn, null, item, ct);
     }
 
@@ -476,8 +560,7 @@ ON CONFLICT(id) DO UPDATE SET at = excluded.at, calories = excluded.calories, do
 
     public async Task SaveCustomExerciseAsync(ExerciseInfo info, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await SaveCustomExerciseAsync(conn, null, info, ct);
     }
 
@@ -498,8 +581,7 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
 
     public async Task DeleteCustomExerciseAsync(string name, CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM custom_exercises WHERE name = @name";
         cmd.Parameters.AddWithValue("@name", name.Trim());
@@ -529,6 +611,15 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
             throw new InvalidDataException("Invalid backup format.");
         }
 
+        if (backup.Profile is { Units: "lb", BodyMassInKg: false } profile)
+        {
+            backup = backup with
+            {
+                Profile = ConvertProfileToKg(profile),
+                Measurements = backup.Measurements.Select(ConvertMeasurementToKg).ToList()
+            };
+        }
+
         TrainingLibrary training = backup.Training ??
             TrainingMigration.FromProgram(backup.Programs.FirstOrDefault(), backup.Profile?.Units ?? "kg");
         if (training.Exercises == null || training.Workouts == null || training.Progress == null ||
@@ -541,8 +632,7 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
             ValidateTrainingBackup(training);
         }
 
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
         await DeleteAllDataAsync(conn, tx, ct);
         if (backup.Profile != null) { await SaveProfileAsync(conn, tx, backup.Profile, ct); }
@@ -550,7 +640,7 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
         {
             await SaveProgramAsync(conn, tx, backup.Programs[i], setActive: i == 0, ct);
         }
-        foreach (WorkoutDocument w in backup.Workouts) { await SaveWorkoutAsync(conn, tx, w, ct); }
+        foreach (WorkoutDocument w in backup.Workouts) { await SaveWorkoutAsync(conn, tx, w, training.LegacyKeys, ct); }
         foreach (MeasurementInput m in backup.Measurements) { await AddMeasurementAsync(conn, tx, m, ct); }
         foreach (CardioInput c in backup.Cardio) { await AddCardioAsync(conn, tx, c, ct); }
         foreach (NutritionInput n in backup.Nutrition) { await AddNutritionAsync(conn, tx, n, ct); }
@@ -561,11 +651,17 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
 
     private static void ValidateTrainingBackup(TrainingLibrary training)
     {
+        if (training.Mesocycle is MesocycleState meso &&
+            (meso.Number < 1 || meso.WorkingWeeks is < 2 or > 12 || meso.CurrentWeek < 1 ||
+             meso.CurrentWeek > meso.WorkingWeeks || meso.DeloadWeightFactor is <= 0 or > 1 ||
+             meso.DeloadSetFactor is <= 0 or > 1))
+        {
+            throw new InvalidDataException("Invalid mesocycle in backup.");
+        }
+
         Dictionary<string, PoolExercise> exercises = new();
         if (training.Exercises.Any(e => e == null || string.IsNullOrWhiteSpace(e.Key) || string.IsNullOrWhiteSpace(e.Name) ||
-                e.Mode == TrainingProgression.CYCLE && e.RepsByStage is not { Count: > 0 } ||
-                e.Mode == TrainingProgression.DOUBLE && (e.MinReps is not > 0 || e.MaxReps is null || e.MaxReps < e.MinReps) ||
-                !exercises.TryAdd(e.Key, e)) ||
+                !TrainingImport.IsValid(e) || !exercises.TryAdd(e.Key, e)) ||
             training.Workouts.Any(w => w == null || string.IsNullOrWhiteSpace(w.Name) || w.ExerciseKeys == null ||
                 w.ExerciseKeys.Any(key => key == null || !exercises.ContainsKey(key))))
         {
@@ -575,7 +671,7 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
         {
             if (!exercises.TryGetValue(key, out PoolExercise? exercise) || progress == null || progress.Stage < 0 ||
                 progress.Stage >= (exercise.RepsByStage?.Count is > 0 ? exercise.RepsByStage.Count : 1) ||
-                progress.WorkingWeight is < 0)
+                progress.WorkingWeight is < 0 || progress.CycleStart is < 0 || progress.Cycle < 1 || progress.Revision < 0)
             {
                 throw new InvalidDataException("Invalid exercise progression in backup.");
             }
@@ -584,9 +680,10 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
 
     public async Task DeleteAllDataAsync(CancellationToken ct = default)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
-        await DeleteAllDataAsync(conn, null, ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
+        await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+        await DeleteAllDataAsync(conn, tx, ct);
+        await tx.CommitAsync(ct);
     }
 
     private static async Task DeleteAllDataAsync(SqliteConnection conn, SqliteTransaction? tx, CancellationToken ct)
@@ -608,8 +705,7 @@ DELETE FROM profile;";
 
     private async Task<IReadOnlyList<T>> ReadJsonListAsync<T>(string sql, CancellationToken ct)
     {
-        await using SqliteConnection conn = CreateConnection();
-        await conn.OpenAsync(ct);
+        await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = sql;
         List<T> list = new();
@@ -666,6 +762,7 @@ ON CONFLICT(id) DO UPDATE SET
 INSERT INTO sets (id, workout_id, exercise_id, canonical_key, weight, reps, warmup, pain, technique_issue, duration_seconds, distance, order_index, rir)
 VALUES (@id, @wid, @eid, @ckey, @w, @reps, @wu, @pain, @tech, @dur, @dist, @ord, @rir)
 ON CONFLICT(id) DO UPDATE SET
+    canonical_key = excluded.canonical_key,
     weight = excluded.weight,
     reps = excluded.reps,
     warmup = excluded.warmup,

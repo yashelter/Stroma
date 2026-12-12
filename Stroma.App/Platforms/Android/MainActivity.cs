@@ -1,14 +1,11 @@
-using Android;
 using Android.App;
 using Android.Content.PM;
 using Android.OS;
-using AndroidX.Core.App;
-using AndroidX.Core.Content;
 using AndroidX.Core.View;
 
 namespace Stroma.App;
 
-[Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
+[Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, WindowSoftInputMode = global::Android.Views.SoftInput.AdjustResize, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity
 {
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -20,13 +17,15 @@ public class MainActivity : MauiAppCompatActivity
         {
             ViewCompat.SetOnApplyWindowInsetsListener(content, new SystemBarsPaddingListener());
         }
+    }
 
-        if (OperatingSystem.IsAndroidVersionAtLeast(33))
+    internal void ApplySystemTheme(bool light)
+    {
+        if (Window is { } window && WindowCompat.GetInsetsController(window, window.DecorView) is { } controller)
         {
-            if (ContextCompat.CheckSelfPermission(this, Manifest.Permission.PostNotifications) != Permission.Granted)
-            {
-                ActivityCompat.RequestPermissions(this, new[] { Manifest.Permission.PostNotifications }, 1001);
-            }
+            controller.AppearanceLightStatusBars = light;
+            controller.AppearanceLightNavigationBars = light;
+            window.DecorView.SetBackgroundColor(global::Android.Graphics.Color.ParseColor(light ? "#f0f4fb" : "#0e1728"));
         }
     }
 
@@ -36,11 +35,9 @@ public class MainActivity : MauiAppCompatActivity
         {
             if (v != null && insets != null)
             {
-                var bars = insets.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout());
-                if (bars != null)
-                {
-                    v.SetPadding(bars.Left, bars.Top, bars.Right, bars.Bottom);
-                }
+                AndroidX.Core.Graphics.Insets? bars = insets.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout());
+                AndroidX.Core.Graphics.Insets? ime = insets.GetInsets(WindowInsetsCompat.Type.Ime());
+                v.SetPadding(bars?.Left ?? 0, bars?.Top ?? 0, bars?.Right ?? 0, Math.Max(bars?.Bottom ?? 0, ime?.Bottom ?? 0));
             }
             return WindowInsetsCompat.Consumed!;
         }

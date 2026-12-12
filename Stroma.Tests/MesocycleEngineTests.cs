@@ -91,4 +91,15 @@ public sealed class MesocycleEngineTests
         Assert.Contains("Мезоцикл: #1", withMeso);
         Assert.DoesNotContain("Мезоцикл:", withAdaptation);
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2.5)]
+    [InlineData(5)]
+    public void DeloadKeepsSmallWeightsPositive(decimal weight)
+    {
+        ExercisePlan plan = new(Guid.NewGuid(), "Жим", 3, 8, 12, weight, 2.5m, 120);
+        ExercisePlan deload = MesocycleEngine.Apply(plan, new MesocycleState(IsDeloadWeek: true));
+        Assert.InRange(deload.Weight, Math.Min(weight, plan.Step), weight);
+    }
 }

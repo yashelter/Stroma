@@ -17,7 +17,8 @@ public sealed record PoolExercise(
     bool PerDumbbell = false,
     string? Notes = null,
     int? MinReps = null,
-    int? MaxReps = null);
+    int? MaxReps = null,
+    string? Muscles = null);
 
 public sealed record WorkoutTemplate(Guid Id, string Name, List<string> ExerciseKeys, string? Notes = null);
 

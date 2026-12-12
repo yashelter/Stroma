@@ -56,7 +56,7 @@ public static class AiPromptBuilder
         };
 
         return
-$@"Проанализируй мои результаты тренировок из прикреплённого Excel-файла SPORT (.xlsx).
+$@"Проанализируй мои результаты тренировок из прикреплённого Excel-файла Stroma (.xlsx).
 
 Цель: {goal}.
 Фаза: {adaptation}.{mesocycleLine}

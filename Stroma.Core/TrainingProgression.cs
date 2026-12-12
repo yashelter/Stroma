@@ -24,7 +24,8 @@ public static class TrainingProgression
             TargetDistance: progress.Distance ?? exercise.Distance, DistanceStep: exercise.DistanceStep,
             PerDumbbell: exercise.PerDumbbell, Notes: exercise.Notes, ProgressRevision: progress.Revision,
             ExerciseCycle: exercise.Mode == CYCLE ? progress.Cycle : null,
-            ExerciseStage: exercise.Mode == CYCLE ? progress.Stage + 1 : null);
+            ExerciseStage: exercise.Mode == CYCLE ? progress.Stage + 1 : null,
+            Muscles: exercise.Muscles);
     }
 
     public static (Recommendation Recommendation, ExerciseProgress? Next) Recommend(
@@ -106,7 +107,7 @@ public static class TrainingProgression
 
         if (plan.ProgressionMode != CYCLE)
         {
-            Recommendation metric = Progression.Recommend(plan, planned);
+            Recommendation metric = RecommendMetric(plan, planned);
             return metric.DurationSeconds.HasValue || metric.Distance.HasValue
                 ? (metric, next with { DurationSeconds = metric.DurationSeconds, Distance = metric.Distance })
                 : (current with { Reason = metric.Reason, RequiresReview = metric.RequiresReview }, null);
@@ -159,6 +160,35 @@ public static class TrainingProgression
     private static bool IsAttempt(WorkoutDocument workout, ExercisePlan plan, string key, LegacyExerciseKeys? legacyKeys = null) =>
         TrainingMigration.HistoryKey(workout, plan, legacyKeys) == key &&
         workout.SkippedExerciseIds?.Contains(plan.Id) != true && workout.Sets.Any(s => s.ExerciseId == plan.Id && !s.Warmup);
+
+    internal static Recommendation RecommendMetric(ExercisePlan plan, IReadOnlyList<SetInput> working)
+    {
+        if (plan.ProgressionMode == DURATION)
+        {
+            if (plan.TargetDurationSeconds is not > 0 || plan.DurationStep <= 0 || working.Any(s => !s.DurationSeconds.HasValue))
+            {
+                return new(plan.Weight, "Недостаточно данных о длительности.");
+            }
+            if (working.Any(s => s.DurationSeconds < plan.TargetDurationSeconds))
+            {
+                return new(plan.Weight, "Оставляем длительность: условия повышения пока не выполнены.");
+            }
+            if (plan.TargetDurationSeconds > int.MaxValue - plan.DurationStep)
+            {
+                return new(plan.Weight, "Следующая длительность выходит за допустимый диапазон.", true);
+            }
+            return new(plan.Weight, "Увеличиваем длительность на установленный шаг.", DurationSeconds: plan.TargetDurationSeconds + plan.DurationStep);
+        }
+        if (plan.TargetDistance is not > 0 || plan.DistanceStep <= 0 || working.Any(s => !s.Distance.HasValue))
+        {
+            return new(plan.Weight, "Недостаточно данных о дистанции.");
+        }
+        if (working.Any(s => s.Distance < plan.TargetDistance))
+        {
+            return new(plan.Weight, "Оставляем дистанцию: условия повышения пока не выполнены.");
+        }
+        return new(plan.Weight, "Увеличиваем дистанцию на установленный шаг.", Distance: plan.TargetDistance + plan.DistanceStep);
+    }
 
     private static List<SetInput> WorkingSets(WorkoutDocument workout, ExercisePlan plan) =>
         workout.Sets.Where(s => s.ExerciseId == plan.Id && !s.Warmup).ToList();

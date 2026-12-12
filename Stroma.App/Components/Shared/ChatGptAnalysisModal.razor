@@ -1,9 +1,11 @@
+@using Microsoft.Extensions.Logging
+@inject ILogger<ChatGptAnalysisModal> Logger
 @inject SportAppState State
 @inject IPlatformBridge Platform
 
 @if (Visible)
 {
-    <div class="modal-backdrop" @onclick="Close">
+    <div class="modal-backdrop" @onclick="CloseAsync">
         <div class="modal-card" @onclick:stopPropagation="true">
             <p class="eyebrow">АНАЛИЗ В CHATGPT</p>
             <h2>Подготовка данных</h2>
@@ -51,14 +53,14 @@
 
             @if (!string.IsNullOrEmpty(_status))
             {
-                <p class="badge ok">@_status</p>
+                <p class="@(_failed ? "badge danger" : "badge ok")" role="status">@_status</p>
             }
 
             <div class="actions">
-                <button class="primary" @onclick="ShareXlsxAsync">Поделиться Excel (.xlsx)</button>
-                <button @onclick="CopyAndOpenAsync">Скопировать и открыть ChatGPT</button>
-                <button @onclick="CopyOnlyAsync">Скопировать промпт</button>
-                <button class="quiet" @onclick="Close">Закрыть</button>
+                <button class="primary" disabled="@_busy" @onclick="ShareXlsxAsync">Поделиться Excel (.xlsx)</button>
+                <button disabled="@_busy" @onclick="CopyAndOpenAsync">Скопировать и открыть ChatGPT</button>
+                <button disabled="@_busy" @onclick="CopyOnlyAsync">Скопировать промпт</button>
+                <button class="quiet" @onclick="CloseAsync">Закрыть</button>
             </div>
         </div>
     </div>
@@ -69,6 +71,10 @@
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public WorkoutDocument? FocusWorkout { get; set; }
 
+    private bool _busy;
+    private bool _failed;
+    private bool _wasVisible;
+    private Guid? _focusId;
     private AnalysisKind _kind = AnalysisKind.LatestWorkout;
     private string _exerciseName = "";
     private string _customQuestion = "";
@@ -83,11 +89,14 @@
 
     protected override void OnParametersSet()
     {
-        if (Visible && string.IsNullOrEmpty(_prompt))
+        if (Visible && (!_wasVisible || _focusId != FocusWorkout?.Id))
         {
+            _status = "";
             _exerciseName = ExerciseNames.FirstOrDefault() ?? "";
             RebuildPrompt();
         }
+        _wasVisible = Visible;
+        _focusId = FocusWorkout?.Id;
     }
 
     private void RebuildPrompt()
@@ -96,29 +105,45 @@
         _prompt = AiPromptBuilder.BuildPrompt(_kind, State.Profile, latest, _exerciseName, _customQuestion, State.Training.Mesocycle);
     }
 
-    private async Task ShareXlsxAsync()
-    {
-        await Platform.CopyToClipboardAsync(_prompt);
-        await State.ShareXlsxExportAsync();
-        _status = "Промпт скопирован, файл .xlsx готов к отправке.";
-    }
+    private Task ShareXlsxAsync() => CopyAsync(State.ShareXlsxExportAsync);
+    private Task CopyAndOpenAsync() => CopyAsync(() => Platform.OpenUrlAsync(AiPromptBuilder.BuildChatGptUrl(_prompt)));
+    private Task CopyOnlyAsync() => CopyAsync();
 
-    private async Task CopyAndOpenAsync()
+    private async Task CopyAsync(Func<Task>? next = null)
     {
-        await Platform.CopyToClipboardAsync(_prompt);
-        _status = "Промпт скопирован в буфер обмена.";
-        await Platform.OpenUrlAsync(AiPromptBuilder.BuildChatGptUrl(_prompt));
-    }
+        if (_busy)
+        {
+            return;
+        }
 
-    private async Task CopyOnlyAsync()
-    {
-        await Platform.CopyToClipboardAsync(_prompt);
-        _status = "Промпт скопирован.";
-    }
-
-    private async Task Close()
-    {
+        _busy = true;
+        _failed = false;
         _status = "";
+        try
+        {
+            await Platform.CopyToClipboardAsync(_prompt);
+            _status = "Промпт скопирован.";
+            if (next != null)
+            {
+                await next();
+            }
+        }
+        // Platform APIs may throw device-specific exceptions at this UI boundary.
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to share training analysis");
+            _failed = true;
+            _status = _status.Length == 0 ? "Не удалось скопировать промпт." : "Промпт скопирован. Не удалось открыть приложение для отправки.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        _wasVisible = false;
         await OnClose.InvokeAsync();
     }
 }
