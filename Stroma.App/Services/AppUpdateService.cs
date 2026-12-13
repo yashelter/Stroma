@@ -20,7 +20,7 @@ public sealed class AppUpdateService
     public bool IsChecking { get; private set; }
     public int? DownloadPercent { get; private set; }
     public string Status { get; private set; } = "";
-    public bool IsBusy => DownloadPercent.HasValue;
+    public bool IsBusy { get; private set; }
 
     public event Action? Changed;
 
@@ -80,10 +80,14 @@ public sealed class AppUpdateService
     public async Task DownloadAndInstallAsync(CancellationToken ct = default)
     {
         AvailableUpdate? update = Available;
-        if (update == null || IsBusy) { return; }
+        if (update == null || IsBusy || IsChecking) { return; }
 
         string folder = Path.Combine(FileSystem.CacheDirectory, "updates");
         string path = Path.Combine(folder, update.Asset.Name);
+        IsBusy = true;
+        Status = "Скачиваем обновление…";
+        Changed?.Invoke();
+        Progress<int>? progress = null;
         try
         {
             if (Directory.Exists(folder))
@@ -91,13 +95,9 @@ public sealed class AppUpdateService
                 foreach (string old in Directory.GetFiles(folder)) { File.Delete(old); }
             }
 
-            DownloadPercent = 0;
-            Status = "Загрузка обновления...";
-            Changed?.Invoke();
-
-            Progress<int> progress = new(percent =>
+            progress = new Progress<int>(percent =>
             {
-                if (!DownloadPercent.HasValue)
+                if (progress == null)
                 {
                     return;
                 }
@@ -106,12 +106,15 @@ public sealed class AppUpdateService
             });
             await UpdateChecker.DownloadAsync(Http, update.Asset, path, progress, ct);
 
-            Status = "Подтвердите установку в системном окне.";
+            progress = null;
+            DownloadPercent = null;
+            const string PREPARING = "Готовим установку…";
+            Status = PREPARING;
             Changed?.Invoke();
             string? error = await _installer.InstallAsync(path, ct);
-            if (error != null)
+            if (Status == PREPARING)
             {
-                Status = error;
+                Status = error ?? "Подтвердите установку в системном окне.";
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -121,10 +124,12 @@ public sealed class AppUpdateService
         // The banner and profile share one error boundary for download and installation.
         catch (Exception ex)
         {
-            Status = "Ошибка загрузки обновления: " + ex.Message;
+            Status = "Ошибка обновления: " + ex.Message;
         }
         finally
         {
+            progress = null;
+            IsBusy = false;
             DownloadPercent = null;
             Changed?.Invoke();
         }

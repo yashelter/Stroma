@@ -7,28 +7,27 @@
 <div class="shell">
     @if (State.IsInitialized && State.Section is not ("Тренировка" or "Онбординг"))
     {
-        @if (Updates.Available != null)
+        @if (Updates.Available != null && State.Section is not ("Настройки" or "Профиль"))
         {
-            <div class="resume-bar" style="background:#067647;">
-                <span>
-                    Доступна версия <strong>@Updates.Available.Tag</strong> (сейчас @Updates.CurrentVersion)
-                    @if (Updates.DownloadPercent.HasValue)
-                    {
-                        <span> · загрузка @(Updates.DownloadPercent)%</span>
-                    }
-                    else if (!string.IsNullOrWhiteSpace(Updates.Status))
-                    {
-                        <span role="status">@Updates.Status</span>
-                    }
-                </span>
-                <div class="actions" style="margin:0;">
-                    <button class="primary small" disabled="@Updates.IsBusy" @onclick="() => Updates.DownloadAndInstallAsync()">Обновить</button>
-                    <button class="small quiet" style="color:#fff;" disabled="@Updates.IsBusy" @onclick="Updates.Dismiss">Позже</button>
-                </div>
-            </div>
-            @if (Updates.DownloadPercent.HasValue)
+            @if (Updates.IsBusy || Updates.IsChecking)
             {
-                <div class="progress-track"><div class="progress-fill" style="width:@(Updates.DownloadPercent)%"></div></div>
+                <UpdateProgress Percent="Updates.DownloadPercent" Message="@Updates.Status" />
+            }
+            else
+            {
+                <div class="resume-bar" style="background:#067647;">
+                    <span>
+                        Доступна версия <strong>@Updates.Available.Tag</strong> (сейчас @Updates.CurrentVersion)
+                        @if (!string.IsNullOrWhiteSpace(Updates.Status))
+                        {
+                            <span role="status">@Updates.Status</span>
+                        }
+                    </span>
+                    <div class="actions" style="margin:0;">
+                        <button class="primary small" @onclick="() => Updates.DownloadAndInstallAsync()">Обновить</button>
+                        <button class="small quiet" style="color:#fff;" @onclick="Updates.Dismiss">Позже</button>
+                    </div>
+                </div>
             }
         }
 

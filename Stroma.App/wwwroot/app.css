@@ -395,6 +395,52 @@ h3 { font-size: 1.02rem; margin: .85rem 0 .4rem; }
 .calendar > button { min-width: 0; min-height: 2rem; background: var(--muted-surface); border: 1px solid var(--line); border-radius: 4px; text-align: center; padding: .3rem .1rem; font-size: .72rem; }
 .calendar > .attended { background: var(--accent); color: #fff; font-weight: 700; }
 
+.update-progress {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: .55rem .8rem;
+  padding: .85rem 1rem;
+  margin: .6rem 0;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+.update-progress svg {
+  width: 32px;
+  height: 32px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 68 101;
+  animation: update-spin 1.4s linear infinite;
+}
+.update-progress circle { animation: update-arc 1.4s ease-in-out infinite; }
+.update-track {
+  grid-column: 1 / -1;
+  background: var(--surface);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.update-track > div {
+  height: 6px;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width .18s linear;
+}
+@keyframes update-spin { to { transform: rotate(360deg); } }
+@keyframes update-arc {
+  0% { stroke-dasharray: 8 101; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 76 101; stroke-dashoffset: -18; }
+  100% { stroke-dasharray: 8 101; stroke-dashoffset: -100.53; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-progress svg, .update-progress circle { animation: none; }
+  .update-track > div { transition: none; }
+}
+
 .resume-bar {
   background: #112952;
   color: #ffffff;

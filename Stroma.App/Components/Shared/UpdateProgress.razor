@@ -1,0 +1,18 @@
+<div class="update-progress">
+    <svg viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="16" />
+    </svg>
+    <strong role="status">@(string.IsNullOrEmpty(Message) ? "Проверяем обновления…" : Message)</strong>
+    @if (Percent is int percent)
+    {
+        <span>@percent%</span>
+        <div class="update-track" role="progressbar" aria-label="Загрузка обновления" aria-valuenow="@percent">
+            <div style="width:@(percent)%"></div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Message { get; set; } = "";
+    [Parameter] public int? Percent { get; set; }
+}

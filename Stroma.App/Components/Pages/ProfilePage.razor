@@ -119,22 +119,28 @@
 <div class="panel">
     <h2>Обновления</h2>
     <p class="muted">Установленная версия @Updates.CurrentVersion</p>
-    <div class="actions">
-        <ActionButton OnClick="() => Updates.CheckAsync(manual: true)" Disabled="@(Updates.IsChecking || Updates.IsBusy)">Проверить обновления</ActionButton>
-        @if (Updates.Available != null)
+    @if (Updates.IsBusy || Updates.IsChecking)
+    {
+        <UpdateProgress Percent="Updates.DownloadPercent" Message="@Updates.Status" />
+    }
+    else
+    {
+        <div class="actions">
+            <ActionButton OnClick="() => Updates.CheckAsync(manual: true)">Проверить обновления</ActionButton>
+            @if (Updates.Available != null)
+            {
+                <ActionButton Class="primary" OnClick="() => Updates.DownloadAndInstallAsync()">Скачать и установить @Updates.Available.Tag</ActionButton>
+            }
+        </div>
+        @if (!string.IsNullOrEmpty(Updates.Status))
         {
-            <ActionButton Class="primary" Disabled="@Updates.IsBusy" OnClick="() => Updates.DownloadAndInstallAsync()">Скачать и установить @Updates.Available.Tag</ActionButton>
+            <p role="status">@Updates.Status</p>
         }
-    </div>
+    }
     @if (!string.IsNullOrWhiteSpace(Updates.Available?.Notes))
     {
         <p class="muted" style="white-space:pre-wrap">@Updates.Available.Notes</p>
     }
-    @if (Updates.DownloadPercent.HasValue)
-    {
-        <div class="progress-track"><div class="progress-fill" style="width:@(Updates.DownloadPercent)%"></div></div>
-    }
-    @if (!string.IsNullOrEmpty(Updates.Status)) { <p class="badge">@Updates.Status</p> }
 </div>
 
 <div class="panel">
