@@ -1,5 +1,4 @@
 @inject SportAppState State
-@inject IRestTimerService Timer
 
 @{
     ExerciseInfo info = ExerciseCatalog.Find(Exercise.Name, State.CustomExercises, Exercise.CanonicalKey);
@@ -7,10 +6,10 @@
     int workingCount = exSets.Count(s => !s.Warmup);
     bool isSkipped = State.ActiveWorkout.SkippedExerciseIds?.Contains(Exercise.Id) == true;
     decimal step = Exercise.Step > 0 ? Exercise.Step : 2.5m;
-    decimal maxSliderWeight = Math.Max(100m, Math.Ceiling((Math.Max(Exercise.Weight, _weight) * 1.8m + 20m) / step) * step);
+    decimal maxSliderWeight = Math.Max(100m, Math.Ceiling((Math.Max(Exercise.Weight, Draft.Weight) * 1.8m + 20m) / step) * step);
 }
 
-<div class="exercise">
+<div class="exercise" tabindex="-1" @ref="_editor">
     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:.5rem;">
         <div>
             <p class="eyebrow">
@@ -20,7 +19,7 @@
             </p>
             <h2 style="margin:.2rem 0;">@Exercise.Name</h2>
             <p class="muted" style="margin:0;">
-                Подход @(workingCount + 1) из @Exercise.Sets
+                @(workingCount >= Exercise.Sets ? $"Выполнено {workingCount} из {Exercise.Sets}" : $"Подход {workingCount + 1} из {Exercise.Sets}")
                 · отдых @Exercise.RestSeconds с
                 @if (Exercise.ExerciseCycle.HasValue)
                 {
@@ -42,16 +41,6 @@
         }
     </div>
 
-    @if (!string.IsNullOrWhiteSpace(info.Technique) || !string.IsNullOrWhiteSpace(Exercise.Notes))
-    {
-        <details style="margin:.5rem 0;">
-            <summary class="muted" style="cursor:pointer;">Техника и заметки</summary>
-            @if (!string.IsNullOrWhiteSpace(info.Technique)) { <p style="margin:.35rem 0;">@info.Technique</p> }
-            @if (!string.IsNullOrWhiteSpace(info.CommonMistakes)) { <p class="muted" style="margin:.25rem 0;">Частые ошибки: @info.CommonMistakes</p> }
-            @if (!string.IsNullOrWhiteSpace(Exercise.Notes)) { <p class="badge" style="margin-top:.3rem;">@Exercise.Notes</p> }
-        </details>
-    }
-
     @{
         (string prevSetText, string? prevSummary) = PreviousAttemptInfo(workingCount);
     }
@@ -63,10 +52,6 @@
         <div>
             <small>ПРОШЛЫЙ РАЗ</small>
             <strong>@prevSetText</strong>
-            @if (!string.IsNullOrEmpty(prevSummary))
-            {
-                <span class="muted" style="font-size:.76rem;margin-top:.15rem;">@prevSummary</span>
-            }
         </div>
     </div>
 
@@ -75,18 +60,18 @@
         <div class="sliders">
             <div class="slider-row">
                 <span class="slider-label">Вес, @TrainingTargetText.Unit(LoadUnit)</span>
-                <button type="button" class="btn-minus" aria-label="Уменьшить вес" @onclick="() => _weight = Math.Max(0, _weight - step)">−</button>
-                <input type="range" min="0" max="@maxSliderWeight.ToString(System.Globalization.CultureInfo.InvariantCulture)" step="@step.ToString(System.Globalization.CultureInfo.InvariantCulture)" @bind="_weight" @bind:event="oninput" />
-                <button type="button" class="btn-plus" aria-label="Увеличить вес" @onclick="() => _weight += step">+</button>
-                <input type="number" min="0" step="any" inputmode="decimal" @bind="_weight" />
+                <button type="button" class="btn-minus" aria-label="Уменьшить вес" @onclick="() => Draft.Weight = Math.Max(0, Draft.Weight - step)">−</button>
+                <input type="range" min="0" max="@maxSliderWeight.ToString(System.Globalization.CultureInfo.InvariantCulture)" step="@step.ToString(System.Globalization.CultureInfo.InvariantCulture)" @bind="Draft.Weight" @bind:event="oninput" />
+                <button type="button" class="btn-plus" aria-label="Увеличить вес" @onclick="() => Draft.Weight += step">+</button>
+                <input type="number" min="0" step="any" inputmode="decimal" @bind="Draft.Weight" />
             </div>
 
             <div class="slider-row">
                 <span class="slider-label">Повторения</span>
-                <button type="button" class="btn-minus" aria-label="Уменьшить повторения" @onclick="() => _reps = Math.Max(0, _reps - 1)">−</button>
-                <input type="range" min="0" max="@Math.Max(50, Math.Max(Exercise.MaxReps, _reps))" step="1" @bind="_reps" @bind:event="oninput" />
-                <button type="button" class="btn-plus" aria-label="Увеличить повторения" @onclick="() => _reps++">+</button>
-                <input type="number" min="0" step="1" @bind="_reps" />
+                <button type="button" class="btn-minus" aria-label="Уменьшить повторения" @onclick="() => Draft.Reps = Math.Max(0, Draft.Reps - 1)">−</button>
+                <input type="range" min="0" max="@Math.Max(50, Math.Max(Exercise.MaxReps, Draft.Reps))" step="1" @bind="Draft.Reps" @bind:event="oninput" />
+                <button type="button" class="btn-plus" aria-label="Увеличить повторения" @onclick="() => Draft.Reps++">+</button>
+                <input type="number" min="0" step="1" @bind="Draft.Reps" />
             </div>
 
         </div>
@@ -96,65 +81,72 @@
     {
         <div class="inline-row" style="justify-content:space-between;margin:.4rem 0;">
             <span>Фактическая длительность, с</span>
-            <button @onclick="() => _durationSeconds = Math.Max(0, (_durationSeconds ?? 0) - Exercise.DurationStep)">−</button>
-            <input type="number" min="0" step="any" class="compact-num" @bind="_durationSeconds" />
-            <button @onclick="() => _durationSeconds = (_durationSeconds ?? 0) + Exercise.DurationStep">+</button>
+            <button @onclick="() => Draft.DurationSeconds = Math.Max(0, (Draft.DurationSeconds ?? 0) - Exercise.DurationStep)">−</button>
+            <input type="number" min="0" step="any" class="compact-num" @bind="Draft.DurationSeconds" />
+            <button @onclick="() => Draft.DurationSeconds = (Draft.DurationSeconds ?? 0) + Exercise.DurationStep">+</button>
         </div>
     }
     @if (Exercise.ProgressionMode == "distance")
     {
         <div class="inline-row" style="justify-content:space-between;margin:.4rem 0;">
             <span>Фактическая дистанция, м</span>
-            <button @onclick="() => _distance = Math.Max(0, (_distance ?? 0) - Exercise.DistanceStep)">−</button>
-            <input type="number" min="0" step="any" class="compact-num" @bind="_distance" />
-            <button @onclick="() => _distance = (_distance ?? 0) + Exercise.DistanceStep">+</button>
+            <button @onclick="() => Draft.Distance = Math.Max(0, (Draft.Distance ?? 0) - Exercise.DistanceStep)">−</button>
+            <input type="number" min="0" step="any" class="compact-num" @bind="Draft.Distance" />
+            <button @onclick="() => Draft.Distance = (Draft.Distance ?? 0) + Exercise.DistanceStep">+</button>
         </div>
     }
 
-    <div class="checks">
-        <label><input type="checkbox" @bind="_warmup" /> Разминочный</label>
-        <label><input type="checkbox" @bind="_pain" /> Боль</label>
-        <label><input type="checkbox" @bind="_technique" /> Нарушение техники</label>
+    <div class="checks set-flags">
+        <label><input type="checkbox" @bind="Draft.Warmup" /> Разминка</label>
+        <label><input type="checkbox" @bind="Draft.Pain" /> Боль</label>
+        <label><input type="checkbox" @bind="Draft.TechniqueIssue" /> Техника нарушена</label>
     </div>
 
-    @if (!_warmup)
+    @if (!Draft.Warmup)
     {
-        <div class="inline-row" style="justify-content:space-between;margin:.45rem 0;">
-            <span class="muted" style="font-size:.86rem;">RIR (в запасе)</span>
+        <div class="set-rir">
+            <span class="muted" style="font-size:.86rem;">RIR</span>
             <div class="chip-group">
-                <button type="button" class="chip @(_rir == null ? "selected" : "")" @onclick="() => _rir = null">—</button>
-                <button type="button" class="chip @(_rir == 0 ? "selected" : "")" @onclick="() => _rir = 0">0</button>
-                <button type="button" class="chip @(_rir == 1 ? "selected" : "")" @onclick="() => _rir = 1">1</button>
-                <button type="button" class="chip @(_rir == 2 ? "selected" : "")" @onclick="() => _rir = 2">2</button>
-                <button type="button" class="chip @(_rir == 3 ? "selected" : "")" @onclick="() => _rir = 3">3</button>
-                <button type="button" class="chip @(_rir >= 4 ? "selected" : "")" @onclick="() => _rir = 4">4+</button>
+                <button type="button" class="chip @(Draft.Rir == null ? "selected" : "")" @onclick="() => Draft.Rir = null">—</button>
+                <button type="button" class="chip @(Draft.Rir == 0 ? "selected" : "")" @onclick="() => Draft.Rir = 0">0</button>
+                <button type="button" class="chip @(Draft.Rir == 1 ? "selected" : "")" @onclick="() => Draft.Rir = 1">1</button>
+                <button type="button" class="chip @(Draft.Rir == 2 ? "selected" : "")" @onclick="() => Draft.Rir = 2">2</button>
+                <button type="button" class="chip @(Draft.Rir == 3 ? "selected" : "")" @onclick="() => Draft.Rir = 3">3</button>
+                <button type="button" class="chip @(Draft.Rir >= 4 ? "selected" : "")" @onclick="() => Draft.Rir = 4">4+</button>
             </div>
         </div>
     }
 
-    <div class="actions">
+    <div class="set-submit">
         @if (_invalid)
         {
             <p role="alert">Укажите положительный результат подхода и проверьте вес.</p>
         }
+        @if (_saveFailed)
+        {
+            <p role="alert">Подход не записан. Проверьте, не пропущено ли упражнение.</p>
+        }
         <button class="primary wide" disabled="@(isSkipped || _savingSet)" @onclick="CompleteSetAsync">
-            @(_editingSetId.HasValue ? "Сохранить изменения подхода" : "Завершить подход")
+            @(_savingSet ? "Сохранение…" : _editingSetId.HasValue ? "Сохранить изменения" : "Завершить подход")
         </button>
     </div>
 
-    <div class="actions">
-        @if (exSets.Count > 0)
-        {
-            <button class="small" @onclick="CopyLastSet">Повторить прошлый подход</button>
-        }
-        @if (exSets.Count == 0)
-        {
-            <button class="small" @onclick="() => _showReplace = !_showReplace">Заменить</button>
-        }
-        <ActionButton Class="small" OnClick="ToggleSkipAsync">@(isSkipped ? "Вернуть упражнение" : "Пропустить")</ActionButton>
+    <div class="set-actions">
         @if (_editingSetId.HasValue)
         {
             <button class="small quiet" @onclick="CancelEdit">Отмена правки</button>
+        }
+        else
+        {
+            @if (exSets.Count > 0)
+            {
+                <button class="small" @onclick="CopyLastSet">Повторить</button>
+            }
+            else
+            {
+                <button class="small" @onclick="() => _showReplace = !_showReplace">Заменить</button>
+            }
+            <ActionButton Class="small" OnClick="ToggleSkipAsync">@(isSkipped ? "Вернуть" : "Пропустить")</ActionButton>
         }
     </div>
 
@@ -166,7 +158,7 @@
                     <option value="">Выберите упражнение</option>
                     @foreach (PoolExercise item in ReplacementOptions())
                     {
-                        <option value="@item.Key">@TrainingTargetText.ExerciseName(item, State.Training)</option>
+                        <option value="@item.Key">@item.Name</option>
                     }
                 </select>
             </label>
@@ -183,7 +175,9 @@
 
     @if (exSets.Count > 0)
     {
-        <div class="list" style="margin-top:.75rem;">
+        <details>
+            <summary>Записанные подходы · @exSets.Count</summary>
+            <div class="list">
             @for (int i = 0; i < exSets.Count; i++)
             {
                 SetInput s = exSets[i];
@@ -200,26 +194,39 @@
                         </span>
                     </div>
                     <div class="actions" style="margin:0;">
-                        <button class="small" @onclick="() => BeginEdit(s)">Изм.</button>
+                        <button class="small" @onclick="() => BeginEditAsync(s)">Изм.</button>
                         <ActionButton Class="small danger" Confirm="Удалить подход?" OnClick="() => DeleteAsync(s.Id)">×</ActionButton>
                     </div>
                 </div>
             }
-        </div>
+            </div>
+        </details>
     }
+    @if (!string.IsNullOrWhiteSpace(prevSummary))
+    {
+        <details><summary>Прошлая тренировка</summary><p>@prevSummary</p></details>
+    }
+    @if (!string.IsNullOrWhiteSpace(info.Technique) || !string.IsNullOrWhiteSpace(Exercise.Notes))
+    {
+        <details style="margin:.5rem 0;">
+            <summary class="muted" style="cursor:pointer;">Техника и заметки</summary>
+            @if (!string.IsNullOrWhiteSpace(info.Technique)) { <p style="margin:.35rem 0;">@info.Technique</p> }
+            @if (!string.IsNullOrWhiteSpace(info.CommonMistakes)) { <p class="muted" style="margin:.25rem 0;">Частые ошибки: @info.CommonMistakes</p> }
+            @if (!string.IsNullOrWhiteSpace(Exercise.Notes)) { <p class="badge" style="margin-top:.3rem;">@Exercise.Notes</p> }
+        </details>
+    }
+
 </div>
 
 @code {
     [Parameter, EditorRequired] public ExercisePlan Exercise { get; set; } = default!;
-    [Parameter] public EventCallback OnSetSaved { get; set; }
+    [Parameter] public EventCallback<SetInput?> OnSetSaved { get; set; }
 
-    private Guid _lastExerciseId;
+    private ElementReference _editor;
+    private SetDraft? _edit;
+    private SetDraft Draft => _edit ?? State.DraftFor(Exercise);
     private Guid? _editingSetId;
-    private decimal _weight;
-    private int _reps;
-    private int? _durationSeconds, _rir;
-    private decimal? _distance;
-    private bool _warmup, _pain, _technique, _showReplace;
+    private bool _saveFailed, _showReplace;
     private string _replaceKey = "";
     private bool _replaceError;
     private bool _invalid;
@@ -229,7 +236,7 @@
     {
         if (await State.SkipOrReplaceExerciseAsync(Exercise.Id) && State.ActiveWorkout?.SkippedExerciseIds?.Contains(Exercise.Id) == true)
         {
-            await OnSetSaved.InvokeAsync();
+            await OnSetSaved.InvokeAsync(null);
         }
     }
 
@@ -247,72 +254,50 @@
 
     private string LoadUnit => Exercise.ProgressRevision.HasValue ? Exercise.LoadUnit : State.Profile.Units;
 
-    protected override void OnParametersSet()
-    {
-        if (Exercise.Id != _lastExerciseId)
-        {
-            _lastExerciseId = Exercise.Id;
-            _editingSetId = null;
-            _showReplace = _replaceError = false;
-            _replaceKey = "";
-            ResetToDefaults();
-        }
-    }
-
-    private void ResetToDefaults()
-    {
-        _invalid = false;
-        SetInput? last = State.ActiveWorkout?.Sets.LastOrDefault(s => s.ExerciseId == Exercise.Id && !s.Warmup);
-        _weight = last?.Weight ?? Exercise.Weight;
-        _reps = last?.Reps ?? Exercise.MinReps;
-        _durationSeconds = last?.DurationSeconds ?? Exercise.TargetDurationSeconds;
-        _distance = last?.Distance ?? Exercise.TargetDistance;
-        _rir = null;
-        _warmup = _pain = _technique = false;
-    }
-
     private void CopyLastSet()
     {
         SetInput? last = State.ActiveWorkout?.Sets.LastOrDefault(s => s.ExerciseId == Exercise.Id);
         if (last == null) { return; }
-        _weight = last.Weight;
-        _reps = last.Reps;
-        _durationSeconds = last.DurationSeconds;
-        _distance = last.Distance;
+        Draft.Weight = last.Weight;
+        Draft.Reps = last.Reps;
+        Draft.DurationSeconds = last.DurationSeconds;
+        Draft.Distance = last.Distance;
     }
 
-    private void BeginEdit(SetInput set)
+    private async Task BeginEditAsync(SetInput set)
     {
         _editingSetId = set.Id;
-        _weight = set.Weight;
-        _reps = set.Reps;
-        _warmup = set.Warmup;
-        _pain = set.Pain;
-        _technique = set.TechniqueIssue;
-        _durationSeconds = set.DurationSeconds;
-        _distance = set.Distance;
-        _rir = set.Rir;
+        _edit = new SetDraft(Exercise, set)
+        {
+            Warmup = set.Warmup,
+            Pain = set.Pain,
+            TechniqueIssue = set.TechniqueIssue,
+            Rir = set.Rir
+        };
+        await _editor.FocusAsync();
     }
 
     private void CancelEdit()
     {
         _editingSetId = null;
-        ResetToDefaults();
+        _edit = null;
+        _invalid = false;
     }
 
     private async Task CompleteSetAsync()
     {
-        _invalid = _weight < 0 || _reps < 0 || _durationSeconds < 0 || _distance < 0 || (Exercise.ProgressionMode switch
+        _invalid = Draft.Weight < 0 || Draft.Reps < 0 || Draft.DurationSeconds < 0 || Draft.Distance < 0 || (Exercise.ProgressionMode switch
         {
-            TrainingProgression.DURATION => _durationSeconds is null or <= 0,
-            TrainingProgression.DISTANCE => _distance is null or <= 0,
-            _ => _reps == 0
+            TrainingProgression.DURATION => Draft.DurationSeconds is null or <= 0,
+            TrainingProgression.DISTANCE => Draft.Distance is null or <= 0,
+            _ => Draft.Reps == 0
         });
         if (_savingSet || _invalid)
         {
             return;
         }
 
+        _saveFailed = false;
         _savingSet = true;
         try
         {
@@ -323,50 +308,38 @@
                 {
                     await State.UpdateSetInWorkoutAsync(State.ActiveWorkout.Id, existing with
                     {
-                        Weight = _weight,
-                        Reps = _reps,
-                        Warmup = _warmup,
-                        Pain = _pain,
-                        TechniqueIssue = _technique,
-                        DurationSeconds = _durationSeconds,
-                        Distance = _distance,
-                        Rir = _warmup ? null : _rir
+                        Weight = Draft.Weight,
+                        Reps = Draft.Reps,
+                        Warmup = Draft.Warmup,
+                        Pain = Draft.Pain,
+                        TechniqueIssue = Draft.TechniqueIssue,
+                        DurationSeconds = Draft.DurationSeconds,
+                        Distance = Draft.Distance,
+                        Rir = Draft.Warmup ? null : Draft.Rir
                     });
                 }
-                _editingSetId = null;
-                ResetToDefaults();
+                CancelEdit();
                 return;
             }
 
             SetInput newSet = new(
                 Guid.NewGuid(),
                 Exercise.Id,
-                _weight,
-                _reps,
-                _warmup,
-                _pain,
-                _technique,
-                DurationSeconds: _durationSeconds,
-                Distance: _distance,
-                Rir: _warmup ? null : _rir);
+                Draft.Weight,
+                Draft.Reps,
+                Draft.Warmup,
+                Draft.Pain,
+                Draft.TechniqueIssue,
+                DurationSeconds: Draft.DurationSeconds,
+                Distance: Draft.Distance,
+                Rir: Draft.Warmup ? null : Draft.Rir);
 
             if (!await State.SaveSetAsync(newSet))
             {
+                _saveFailed = true;
                 return;
             }
-
-            if (!newSet.Warmup && Exercise.RestSeconds > 0)
-            {
-                Timer.Start(Exercise.RestSeconds);
-            }
-
-            if (newSet.Warmup)
-            {
-                ResetToDefaults();
-            }
-            _warmup = _pain = _technique = false;
-            _rir = null;
-            await OnSetSaved.InvokeAsync();
+            await OnSetSaved.InvokeAsync(newSet);
         }
         finally
         {

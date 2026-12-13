@@ -1,24 +1,79 @@
 @inject IRestTimerService Timer
+@inject SportAppState State
 @implements IDisposable
 
-<div class="rest">
-    <strong>Отдых · @Timer.FormattedRemaining</strong>
-    <div class="actions">
-        <button @onclick="() => Timer.AddSeconds(15)">+15 сек</button>
-        <button @onclick="() => Timer.AddSeconds(30)">+30 сек</button>
-        @if (Timer.IsPaused)
+<div class="rest-screen" role="dialog" aria-modal="true" aria-label="Отдых">
+    <div class="rest-content">
+        <div class="set-feedback" role="status">
+            <strong>✓ @(Warmup ? "Разминка записана" : "Подход записан")</strong>
+            <div>@Saved</div>
+        </div>
+
+        <div class="rest-clock">
+            <p class="eyebrow">@(Timer.IsPaused ? "Пауза" : "Отдых")</p>
+            <strong role="timer">@Timer.FormattedRemaining</strong>
+        </div>
+        <div class="rest-controls">
+            <button @onclick="() => Timer.AddSeconds(15)">+15 с</button>
+            @if (Timer.IsPaused)
+            {
+                <button @onclick="Timer.Resume">Продолжить</button>
+            }
+            else
+            {
+                <button @onclick="Timer.Pause">Пауза</button>
+            }
+            <button @onclick="() => Timer.AddSeconds(30)">+30 с</button>
+        </div>
+
+        @if (Next != null)
         {
-            <button @onclick="Timer.Resume">Продолжить</button>
+            SetDraft draft = State.DraftFor(Next);
+            int done = State.ActiveWorkout?.Sets.Count(s => s.ExerciseId == Next.Id && !s.Warmup) ?? 0;
+            string unit = Next.ProgressRevision.HasValue ? Next.LoadUnit : State.Profile.Units;
+            <div class="rest-next">
+                <small>Далее · подход @(done + 1) из @Next.Sets</small>
+                <strong>@Next.Name</strong>
+                <span>@(Next.ProgressionMode switch
+                {
+                    TrainingProgression.DURATION => $"{draft.DurationSeconds} с",
+                    TrainingProgression.DISTANCE => $"{draft.Distance} м",
+                    _ => $"{TrainingTargetText.Weight(draft.Weight, unit)} × {draft.Reps}"
+                })</span>
+            </div>
         }
         else
         {
-            <button @onclick="Timer.Pause">Пауза</button>
+            <strong>Все запланированные подходы выполнены</strong>
         }
-        <button class="primary" @onclick="SkipAsync">Пропустить</button>
+
+        @if (Preview != null)
+        {
+            string unit = Previous.ProgressRevision.HasValue ? Previous.LoadUnit : State.Profile.Units;
+            <div class="rest-advice">
+                <strong>На следующий раз · @TrainingTargetText.RecommendationText(Preview, Previous, unit)</strong>
+                <div>@Preview.Reason</div>
+            </div>
+        }
+
+        <div class="rest-footer">
+            @if (Remaining == 0)
+            {
+                <ActionButton Class="primary wide" Confirm="Завершить тренировку?" OnClick="OnFinish">Завершить тренировку</ActionButton>
+            }
+            <button class="@(Remaining == 0 ? "wide" : "wide primary")" @onclick="OnSkipped">Пропустить отдых</button>
+        </div>
     </div>
 </div>
 
 @code {
+    [Parameter] public string Saved { get; set; } = "";
+    [Parameter] public bool Warmup { get; set; }
+    [Parameter] public ExercisePlan? Next { get; set; }
+    [Parameter, EditorRequired] public ExercisePlan Previous { get; set; } = default!;
+    [Parameter] public Recommendation? Preview { get; set; }
+    [Parameter] public int Remaining { get; set; }
+    [Parameter] public EventCallback OnFinish { get; set; }
     [Parameter] public EventCallback OnSkipped { get; set; }
 
     protected override void OnInitialized()
@@ -41,12 +96,6 @@
             await InvokeAsync(StateHasChanged);
         }
         catch (ObjectDisposedException) when (_disposed) { }
-    }
-
-    private async Task SkipAsync()
-    {
-        Timer.Skip();
-        await OnSkipped.InvokeAsync();
     }
 
     public void Dispose()

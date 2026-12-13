@@ -122,7 +122,7 @@ public sealed record ProfileInput(
     bool NutritionEnabled = true,
     bool OnboardingCompleted = false,
     string Theme = "system",
-    string VisibleTodayMetrics = "weight,workouts,calories,protein,swimming",
+    string VisibleTodayMetrics = "weight,workouts,calories,protein",
     int CycleNumber = 1,
     bool BodyMassInKg = false
 );

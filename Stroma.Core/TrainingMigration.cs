@@ -64,6 +64,38 @@ public static class TrainingMigration
         return new TrainingLibrary(exercises.Values.ToList(), workouts, new(), LegacyKeys: new(primaryKeys, alternateKeys));
     }
 
+    internal static TrainingLibrary RemoveRetiredStarter(TrainingLibrary library)
+    {
+        const string KEY_PREFIX = "swimming:";
+        const string TEMPLATE_NAME = "Плавание";
+        const string EXERCISE_NAME = "Плавание · 30–45 минут";
+        const int DURATION_SECONDS = 1800;
+        const int DURATION_STEP = 300;
+        const int REST_SECONDS = 60;
+
+        // Earlier releases generated a new GUID for each copy of this non-shared starter.
+        HashSet<string> retired = library.Exercises.Where(e =>
+            e.Key.StartsWith(KEY_PREFIX, StringComparison.Ordinal) && Guid.TryParseExact(e.Key.AsSpan(KEY_PREFIX.Length), "N", out _) &&
+            e.Name == EXERCISE_NAME && e.Sets == 1 && e.StartWeight == 0 && e.Step == 1 &&
+            e.Mode == TrainingProgression.DURATION && e.DurationSeconds == DURATION_SECONDS &&
+            e.DurationStep == DURATION_STEP && e.RestSeconds == REST_SECONDS &&
+            e.RepsByStage is null or [30] && e.Notes == null && e.Muscles == null).Select(e => e.Key).ToHashSet();
+        if (retired.Count == 0)
+        {
+            return library;
+        }
+
+        List<WorkoutTemplate> workouts = library.Workouts.Where(w =>
+            w.Name != TEMPLATE_NAME || w.Notes != null || w.ExerciseKeys.Count != 1 || !retired.Contains(w.ExerciseKeys[0])).ToList();
+        retired.ExceptWith(workouts.SelectMany(w => w.ExerciseKeys));
+        return library with
+        {
+            Workouts = workouts,
+            Exercises = library.Exercises.Where(e => !retired.Contains(e.Key)).ToList(),
+            Progress = library.Progress.Where(pair => !retired.Contains(pair.Key)).ToDictionary()
+        };
+    }
+
     public static string HistoryKey(WorkoutDocument workout, ExercisePlan exercise, LegacyExerciseKeys? legacyKeys = null)
     {
         if (exercise.ProgressRevision.HasValue)

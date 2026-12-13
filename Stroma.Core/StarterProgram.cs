@@ -24,8 +24,6 @@ public static class StarterProgram
                 Ex("Тяга верхнего блока", 3, 8, 12, canonical: "lat_pulldown"),
                 Ex("Разведения гантелей в стороны", 3, 12, 20, step: 1m, rest: 90, canonical: "lateral_raise", perDumbbell: true),
                 Ex("Подъём на бицепс", 3, 10, 15, step: 1m, rest: 90, canonical: "arms_alt", perDumbbell: true, alternateWith: "Разгибания на трицепс")),
-            Day("Плавание",
-                new ExercisePlan(Guid.NewGuid(), "Плавание · 30–45 минут", 1, 30, 45, 0, 1m, 60, ProgressionMode: "duration", TargetDurationSeconds: 1800, DurationStep: 300, CanonicalKey: "swimming", LoadUnit: "time", UseSharedWeight: false)),
             Day("Домашняя зарядка",
                 Ex("Dead Bug", 3, 8, 12, rest: 60, canonical: "dead_bug", mode: "reps", loadUnit: "bodyweight"),
                 Ex("Обратные скручивания", 3, 8, 12, rest: 60, canonical: "reverse_crunch", mode: "reps", loadUnit: "bodyweight"),

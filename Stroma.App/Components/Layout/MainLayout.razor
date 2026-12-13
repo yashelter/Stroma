@@ -5,17 +5,8 @@
 @implements IDisposable
 
 <div class="shell">
-    @if (State.Section != "Тренировка" && State.Section != "Онбординг")
+    @if (State.IsInitialized && State.Section is not ("Тренировка" or "Онбординг"))
     {
-        <header>
-            <strong class="brand">STROMA<span> / ДНЕВНИК</span></strong>
-            <div class="actions" style="margin:0;">
-                <button class="quiet small" @onclick="CycleThemeAsync" title="Переключить тему">
-                    ◐ @ThemeLabel
-                </button>
-            </div>
-        </header>
-
         @if (Updates.Available != null)
         {
             <div class="resume-bar" style="background:#067647;">
@@ -50,15 +41,14 @@
         }
 
         <nav class="top-nav" aria-label="Разделы">
-            @foreach ((string sec, string label, string icon) in Sections)
+            @foreach ((string sec, string icon) in Sections)
             {
-                <button aria-label="@sec" class="@(State.Section == sec ? "selected" : "")"
+                <button aria-label="@sec" aria-current="@(SelectedSection == sec ? "page" : null)" class="@(SelectedSection == sec ? "selected" : "")"
                         @onclick="() => { State.Section = sec; State.Notify(); }">
-                    <span class="nav-full">@sec</span>
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
                         <path d="@icon" />
                     </svg>
-                    <span class="nav-short">@label</span>
+                    <span>@sec</span>
                 </button>
             }
         </nav>
@@ -70,29 +60,22 @@
 </div>
 
 @code {
-    private static readonly (string Section, string Label, string Icon)[] Sections =
+    private static readonly (string Section, string Icon)[] Sections =
     [
-        ("Сегодня", "Сегодня", "M3 11 12 3 21 11V21H15V14H9V21H3Z"),
-        ("Упражнения", "Упр.", "M2 9V15M5 6V18M5 12H19M19 6V18M22 9V15"),
-        ("Шаблоны", "Планы", "M5 4H19V21H5ZM9 9H15M9 13H15M9 17H12"),
-        ("История", "История", "M3 12A9 9 0 1 0 6 5L3 8M3 3V8H8M12 7V12L16 14"),
-        ("Прогресс", "Рост", "M4 20V14M11 20V9M18 20V4"),
-        ("Профиль", "Профиль", "M8 7A4 4 0 1 1 16 7A4 4 0 1 1 8 7M4 21A8 7 0 0 1 20 21Z")
+        ("Сегодня", "M3 11 12 3 21 11V21H15V14H9V21H3Z"),
+        ("Упражнения", "M2 9V15M5 6V18M5 12H19M19 6V18M22 9V15"),
+        ("Шаблоны", "M5 4H19V21H5ZM9 9H15M9 13H15M9 17H12"),
+        ("Настройки", "M3 6H5M11 6H21M3 18H13M19 18H21M5 6A3 3 0 1 0 11 6A3 3 0 1 0 5 6M13 18A3 3 0 1 0 19 18A3 3 0 1 0 13 18")
     ];
 
+    private string SelectedSection => State.Section is "Профиль" or "История" or "Прогресс" ? "Настройки" : State.Section;
+    private string? _lastSection;
     private readonly Microsoft.Maui.Controls.Application? _application = Microsoft.Maui.Controls.Application.Current;
 #if ANDROID
     private MainPage? _page;
 #endif
     private string? _lastAppliedTheme;
     private bool _disposed;
-
-    private string ThemeLabel => State.Profile.Theme switch
-    {
-        "light" => "Светлая",
-        "dark" => "Тёмная",
-        _ => "Система"
-    };
 
     protected override async Task OnInitializedAsync()
     {
@@ -115,16 +98,26 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        string theme = State.EffectiveTheme;
-        string key = $"{State.Profile.Theme}/{theme}";
-        if (_disposed || !State.IsInitialized || key == _lastAppliedTheme)
+        if (_disposed || !State.IsInitialized)
         {
             return;
         }
 
-        _lastAppliedTheme = key;
         try
         {
+            if (_lastSection != State.Section)
+            {
+                _lastSection = State.Section;
+                await JS.InvokeVoidAsync("scrollTo", 0, 0);
+            }
+
+            string theme = State.EffectiveTheme;
+            string key = $"{State.Profile.Theme}/{theme}";
+            if (key == _lastAppliedTheme)
+            {
+                return;
+            }
+            _lastAppliedTheme = key;
 #if ANDROID
             if (Microsoft.Maui.ApplicationModel.Platform.CurrentActivity is MainActivity activity)
             {
@@ -175,24 +168,13 @@
                 return;
             }
 
-            State.Section = "Сегодня";
+            State.Section = State.Section is "История" or "Прогресс" ? "Настройки" : "Сегодня";
             State.Notify();
         }
         catch (ObjectDisposedException) when (_disposed) { }
         catch (JSDisconnectedException) { }
     }
 #endif
-
-    private async Task CycleThemeAsync()
-    {
-        string next = State.Profile.Theme switch
-        {
-            "system" => "light",
-            "light" => "dark",
-            _ => "system"
-        };
-        await State.SetThemeAsync(next);
-    }
 
     public void Dispose()
     {

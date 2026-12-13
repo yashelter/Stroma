@@ -1,6 +1,9 @@
 @inject SportAppState State
 
-<p class="eyebrow">АНАЛИТИКА И ЗАМЕРЫ</p>
+<button class="settings-back quiet" @onclick='() => { State.Section = "Настройки"; State.Notify(); }'>
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12 15 19" /></svg>
+    Настройки
+</button>
 <h1>Прогресс</h1>
 
 <div class="panel">
@@ -41,10 +44,6 @@
     <div class="metric-box">
         <small>Тоннаж</small>
         <strong>@PeriodWorkouts.Sum(w => ProgressAnalytics.WorkingVolume(w, State.Profile.Units)).ToString("0") @TrainingTargetText.Unit(State.Profile.Units)</strong>
-    </div>
-    <div class="metric-box">
-        <small>Кардио / плавание</small>
-        <strong>@State.Cardio.Where(c => InPeriod(c.At)).Sum(c => c.Minutes) мин</strong>
     </div>
     <div class="metric-box">
         <small>WHtR (талия/рост)</small>
@@ -308,11 +307,12 @@
     private IReadOnlyList<(string Key, string Name)> ExerciseOptions()
     {
         Dictionary<string, string> names = State.Training.Exercises.ToDictionary(e => e.Key, e => e.Name);
-        List<(string Key, string Name)> exercises = State.History.OrderByDescending(w => w.StartedAt)
+        return State.History.OrderByDescending(w => w.StartedAt)
             .SelectMany(w => w.Plan.Exercises.Select(e => (Key: TrainingMigration.HistoryKey(w, e, State.Training.LegacyKeys), e.Name)))
-            .DistinctBy(e => e.Key).Select(e => (e.Key, names.GetValueOrDefault(e.Key, e.Name))).ToList();
-        return exercises.GroupBy(e => e.Name).OrderBy(g => g.Key)
-            .SelectMany(g => g.Select(e => (e.Key, g.Count() > 1 ? $"{e.Name} · {e.Key}" : e.Name))).ToList();
+            .DistinctBy(e => e.Key)
+            .Select(e => (e.Key, Name: names.GetValueOrDefault(e.Key, e.Name)))
+            .OrderBy(e => e.Name)
+            .ToList();
     }
 
     private decimal? CurrentWhtr

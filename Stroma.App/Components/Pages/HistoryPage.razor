@@ -1,6 +1,9 @@
 @inject SportAppState State
 
-<p class="eyebrow">АРХИВ ТРЕНИРОВОК</p>
+<button class="settings-back quiet" @onclick='() => { State.Section = "Настройки"; State.Notify(); }'>
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12 15 19" /></svg>
+    Настройки
+</button>
 <h1>История</h1>
 
 @if (_editingWorkout != null && _editingSet != null)

@@ -4,9 +4,22 @@ namespace Stroma.App.Services;
 
 public static class TrainingTargetText
 {
-    public static string ExerciseName(PoolExercise exercise, TrainingLibrary library) =>
-        library.Exercises.Any(item => item.Key != exercise.Key && string.Equals(item.Name, exercise.Name, StringComparison.OrdinalIgnoreCase))
-            ? $"{exercise.Name} · {exercise.Key}" : exercise.Name;
+    public static string RecommendationText(Recommendation rec, ExercisePlan plan, string unit)
+    {
+        if (rec.DurationSeconds.HasValue)
+        {
+            return $"{rec.DurationSeconds} с";
+        }
+        if (rec.Distance.HasValue)
+        {
+            return $"{rec.Distance} м";
+        }
+        if (plan.ProgressionMode == TrainingProgression.DOUBLE && rec.Weight == plan.Weight && plan.MinReps != plan.MaxReps)
+        {
+            return $"{Weight(rec.Weight, unit)} × {plan.MinReps}–{plan.MaxReps}";
+        }
+        return $"{Weight(rec.Weight, unit)} × {rec.Reps ?? plan.MinReps}";
+    }
 
     public static string Plan(ExercisePlan plan) => plan.ProgressionMode switch
     {

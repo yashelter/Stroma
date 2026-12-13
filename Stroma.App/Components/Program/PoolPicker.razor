@@ -10,7 +10,7 @@
             if (exercise != null)
             {
                 <li @key="exercise.Key">
-                    <strong>@TrainingTargetText.ExerciseName(exercise, State.Training)</strong>
+                    <strong>@exercise.Name</strong>
                     @if (ShowTargets)
                     {
                         ExercisePlan plan = TrainingProgression.Resolve(exercise, State.Training.ProgressFor(exercise.Key));
@@ -40,7 +40,7 @@
             <option value="">Выберите упражнение</option>
             @foreach (PoolExercise item in State.Training.Exercises.Where(e => !Keys.Contains(e.Key)).OrderBy(e => e.Name))
             {
-                <option value="@item.Key">@TrainingTargetText.ExerciseName(item, State.Training)</option>
+                <option value="@item.Key">@item.Name</option>
             }
         </select>
     </label>

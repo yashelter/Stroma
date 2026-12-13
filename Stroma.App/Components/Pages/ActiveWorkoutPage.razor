@@ -1,5 +1,6 @@
 @inject SportAppState State
 @inject IRestTimerService Timer
+@inject IJSRuntime JS
 @implements IDisposable
 
 @{
@@ -29,129 +30,156 @@
         <div class="progress-fill" style="width:@(progressPct)%"></div>
     </div>
 
-    <div class="actions" style="justify-content:space-between; align-items:center; margin:.4rem 0;">
-        <span class="muted" style="font-size:.82rem;">Подходов: @doneWorkingSets / @totalPlannedSets</span>
-        <div class="actions" style="margin:0;">
-            <button class="small @(!_compactMode ? "selected" : "")" @onclick="() => _compactMode = false">По одному</button>
-            <button class="small @(_compactMode ? "selected" : "")" @onclick="() => _compactMode = true">Список</button>
-        </div>
-    </div>
-
-    @if (Timer.IsRunning || Timer.IsPaused)
+    @if (exercises.Count > 0)
     {
-        <RestTimerOverlay OnSkipped="OnRestEnded" />
-    }
-    <div class="actions">
-        @for (int i = 0; i < exercises.Count; i++)
-        {
-            int target = i;
-            <button class="small @(i == _index ? "selected" : "")" @onclick="() => { _index = target; _compactMode = false; }">@(i + 1)</button>
-        }
-    </div>
-    @if (_compactMode)
-    {
-        @for (int i = 0; i < exercises.Count; i++)
-        {
-            ExercisePlan ex = exercises[i];
-            int idx = i;
-            int done = workout.Sets.Count(s => s.ExerciseId == ex.Id && !s.Warmup);
-            bool open = _expandedExerciseId == ex.Id;
+        Index = Math.Clamp(Index, 0, exercises.Count - 1);
+        ExercisePlan current = exercises[Index];
 
-            <div class="panel" style="padding:.85rem;">
-                <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;"
-                     @onclick="() => { _index = idx; _expandedExerciseId = open ? null : ex.Id; }">
-                    <div>
-                        <strong>@(idx + 1). @ex.Name</strong>
-                        <div class="muted" style="font-size:.8rem;">@done / @ex.Sets подх. · @TrainingTargetText.Plan(ex.ProgressRevision.HasValue ? ex : ex with { LoadUnit = State.Profile.Units })</div>
-                    </div>
-                    <span class="badge @(done >= ex.Sets ? "ok" : "")">@(open ? "Свернуть" : "Открыть")</span>
-                </div>
-
-                @if (open)
+        <div class="exercise-switch">
+            <button aria-label="Предыдущее упражнение" disabled="@(Index == 0)" @onclick="() => Select(Index - 1)">‹</button>
+            <div class="exercise-tabs">
+                @for (int i = 0; i < exercises.Count; i++)
                 {
-                    <hr style="border:0;border-top:1px solid var(--line);margin:.75rem 0;" />
-                    <ExerciseCard @key="ex.Id" Exercise="ex" OnSetSaved="() => HandleSetSaved(idx)" />
+                    int target = i;
+                    ExercisePlan item = exercises[i];
+                    bool done = workout.Sets.Count(s => s.ExerciseId == item.Id && !s.Warmup) >= item.Sets;
+                    <button class="@(target == Index ? "selected" : done ? "done" : "")" aria-label="@item.Name"
+                            aria-pressed="@(target == Index)" @onclick="() => Select(target)">@(target + 1)</button>
                 }
             </div>
-        }
-    }
-    else if (exercises.Count > 0)
-    {
-        _index = Math.Clamp(_index, 0, exercises.Count - 1);
-        ExercisePlan current = exercises[_index];
+            <button aria-label="Следующее упражнение" disabled="@(Index == exercises.Count - 1)" @onclick="() => Select(Index + 1)">›</button>
+            <button aria-label="Список упражнений" @onclick="() => State.ShowAllExercises = true">☰</button>
+        </div>
 
-        <div class="panel">
-            <p class="eyebrow" style="margin-bottom:.4rem;">УПРАЖНЕНИЕ @(_index + 1) ИЗ @exercises.Count</p>
-            <ExerciseCard @key="current.Id" Exercise="current" OnSetSaved="() => HandleSetSaved(_index)" />
-
-            <div class="actions" style="margin-top:.85rem;">
-                <button style="flex:1;" disabled="@(_index == 0)" @onclick="() => _index--">← Предыдущее</button>
-                <button style="flex:1;" disabled="@(_index >= exercises.Count - 1)" @onclick="() => _index++">Следующее →</button>
+        @if (State.ShowAllExercises)
+        {
+            <div class="sheet-backdrop">
+                <div class="sheet-card exercise-picker" role="dialog" aria-modal="true" aria-label="Упражнения">
+                    <div class="workout-head">
+                        <strong>@doneWorkingSets / @totalPlannedSets подх.</strong>
+                        <div></div>
+                        <button class="small" data-dismiss @onclick="() => State.ShowAllExercises = false">Закрыть</button>
+                    </div>
+                    @for (int i = 0; i < exercises.Count; i++)
+                    {
+                        int target = i;
+                        ExercisePlan item = exercises[i];
+                        int done = workout.Sets.Count(s => s.ExerciseId == item.Id && !s.Warmup);
+                        <button class="wide @(target == Index ? "selected" : "")" @onclick="() => Select(target)">
+                            <span>@(i + 1). @item.Name</span>
+                            <small>@(workout.SkippedExerciseIds?.Contains(item.Id) == true ? "Пропущено" : $"{done} / {item.Sets}")</small>
+                        </button>
+                    }
+                    <ActionButton Class="danger wide" Confirm="Удалить текущую тренировку вместе со всеми подходами?" OnClick="() => State.DiscardActiveWorkoutAsync()">Отменить тренировку</ActionButton>
+                </div>
             </div>
+        }
+
+        SetInput? last = workout.Sets.LastOrDefault();
+        ExercisePlan? previous = exercises.Find(e => e.Id == last?.ExerciseId);
+        bool resting = last != null && previous != null && (Timer.IsRunning || Timer.IsPaused);
+        @if (last != null && previous != null && (resting || last.Id == _savedId))
+        {
+            string unit = previous.ProgressRevision.HasValue ? previous.LoadUnit : State.Profile.Units;
+            string saved = $"{previous.Name} · {TrainingTargetText.Set(last, previous.ProgressionMode, unit)}";
+            bool complete = workout.Sets.Count(s => s.ExerciseId == previous.Id && !s.Warmup) >= previous.Sets;
+            Recommendation? preview = !last.Warmup && (complete || last.Pain || last.TechniqueIssue)
+                ? State.Recommend(workout with { CompletedAt = DateTimeOffset.UtcNow }, previous).Recommendation : null;
+            @if (resting)
+            {
+                <RestTimerOverlay Saved="@saved" Warmup="last.Warmup" Next="@(remaining > 0 ? current : null)"
+                                  Preview="@preview" Previous="previous" OnSkipped="Timer.Skip" OnFinish="FinishAsync" Remaining="remaining" />
+            }
+            else
+            {
+                <div class="set-feedback" role="status" @key="last.Id">
+                    <strong>✓ @saved</strong>
+                    @if (preview != null)
+                    {
+                        <div>@TrainingTargetText.RecommendationText(preview, previous, unit) · @preview.Reason</div>
+                    }
+                </div>
+            }
+        }
+        <div class="panel current-exercise" inert="@(resting || State.ShowAllExercises)">
+            <ExerciseCard @key="current.Id" Exercise="current" OnSetSaved="set => HandleSetSaved(current, set)" />
         </div>
     }
-    <ActionButton Class="danger small" Confirm="Удалить текущую тренировку вместе со всеми подходами?" OnClick="() => State.DiscardActiveWorkoutAsync()">Отменить тренировку</ActionButton>
 </div>
 
 @code {
-    private int _index { get => State.ActiveExerciseIndex; set => State.ActiveExerciseIndex = value; }
-    private bool _compactMode { get => State.ShowAllExercises; set => State.ShowAllExercises = value; }
-    private Guid? _expandedExerciseId;
+    private int Index { get => State.ActiveExerciseIndex; set => State.ActiveExerciseIndex = value; }
+    private Guid? _savedId;
+    private Guid? _visibleExercise;
     private bool _disposed;
 
-    protected override void OnInitialized()
-    {
-        Timer.Completed += OnRestEnded;
-        _expandedExerciseId = State.ActiveWorkout?.Plan.Exercises.ElementAtOrDefault(_index)?.Id;
-    }
+    protected override void OnInitialized() => State.StateChanged += OnStateChanged;
 
-    private async void OnRestEnded()
+    private void OnStateChanged() => _ = RefreshAsync();
+
+    private async Task RefreshAsync()
     {
         try
         {
-            await InvokeAsync(() =>
+            if (!_disposed && State.ActiveWorkout != null)
             {
-                if (_disposed)
-                {
-                    return;
-                }
-                TryAutoAdvance();
-                StateHasChanged();
-            });
+                await InvokeAsync(StateHasChanged);
+            }
         }
         catch (ObjectDisposedException) when (_disposed) { }
     }
 
-    private void HandleSetSaved(int currentIdx)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if ((!Timer.IsRunning && !Timer.IsPaused) || State.ActiveWorkout?.SkippedExerciseIds?.Contains(State.ActiveWorkout.Plan.Exercises[currentIdx].Id) == true)
+        Guid? id = State.ActiveWorkout?.Plan.Exercises.ElementAtOrDefault(Index)?.Id;
+        if (id != _visibleExercise)
         {
-            TryAutoAdvance();
+            _visibleExercise = id;
+            try
+            {
+                await JS.InvokeVoidAsync("stromaUi.showExercise");
+            }
+            catch (JSDisconnectedException) { }
+            catch (ObjectDisposedException) when (_disposed) { }
         }
-        StateHasChanged();
     }
 
-    private void TryAutoAdvance()
+    public void Dispose()
     {
-        if (State.ActiveWorkout == null || _compactMode) { return; }
-        List<ExercisePlan> list = State.ActiveWorkout.Plan.Exercises;
-        if (_index >= list.Count) { return; }
-        ExercisePlan current = list[_index];
-        int done = State.ActiveWorkout.Sets.Count(s => s.ExerciseId == current.Id && !s.Warmup);
-        if ((done >= current.Sets || State.ActiveWorkout.SkippedExerciseIds?.Contains(current.Id) == true) && _index + 1 < list.Count)
+        _disposed = true;
+        State.StateChanged -= OnStateChanged;
+    }
+
+    private void Select(int index)
+    {
+        Index = index;
+        _savedId = null;
+        State.ShowAllExercises = false;
+    }
+
+    private void HandleSetSaved(ExercisePlan exercise, SetInput? set)
+    {
+        if (State.ActiveWorkout is not WorkoutDocument workout)
         {
-            _index++;
+            return;
         }
+
+        _savedId = set?.Id;
+        if (set != null && exercise.RestSeconds > 0)
+        {
+            _savedId = null;
+            Timer.Start(exercise.RestSeconds);
+        }
+        if (set?.Warmup == true || workout.Plan.Exercises.ElementAtOrDefault(Index)?.Id != exercise.Id)
+        {
+            return;
+        }
+
+        Index = State.NextExerciseIndex();
     }
 
     private async Task FinishAsync()
     {
         await State.CompleteActiveWorkoutAsync();
-    }
-
-    public void Dispose()
-    {
-        Timer.Completed -= OnRestEnded;
-        _disposed = true;
     }
 }

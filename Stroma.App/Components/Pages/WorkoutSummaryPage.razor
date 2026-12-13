@@ -16,29 +16,6 @@
 <p class="eyebrow">ТРЕНИРОВКА СОХРАНЕНА</p>
 <h1>Итоги</h1>
 
-<div class="metrics-grid">
-    <div class="metric-box">
-        <small>Длительность</small>
-        <strong>@durationMin мин</strong>
-    </div>
-    <div class="metric-box">
-        <small>Рабочих подходов</small>
-        <strong>@workingSets</strong>
-    </div>
-    <div class="metric-box">
-        <small>Тоннаж</small>
-        <strong>@volume.ToString("0.#") @TrainingTargetText.Unit(State.Profile.Units)</strong>
-    </div>
-    @if (prevVolume.HasValue)
-    {
-        decimal diff = volume - prevVolume.Value;
-        <div class="metric-box">
-            <small>К прошлому разу</small>
-            <strong>@(diff >= 0 ? "+" : "")@diff.ToString("0.#") @TrainingTargetText.Unit(State.Profile.Units)</strong>
-        </div>
-    }
-</div>
-
 <div class="panel">
     <h2>Рекомендации на следующий раз</h2>
     @if (workout.IsDeload)
@@ -69,7 +46,7 @@
 
         <div class="list-row" style="padding:.75rem 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;">
             <div>
-                <strong>@item.Name</strong>: <span class="badge @(rec.RequiresReview || rec.IsStagnating ? "warn" : "ok")">@RecText(shown, item)</span>
+                <strong>@item.Name</strong>: <span class="badge @(rec.RequiresReview || rec.IsStagnating ? "warn" : "ok")">@TrainingTargetText.RecommendationText(shown, item, item.ProgressRevision.HasValue ? item.LoadUnit : State.Profile.Units)</span>
                 @if (rec.IsStagnating)
                 {
                     <span class="badge warn" style="margin-left:.3rem;">Плато</span>
@@ -86,6 +63,29 @@
                     <ActionButton Class="small primary" OnClick="() => ApplyAsync(workout.Id, item.Id, rec, next)">Принять</ActionButton>
                 }
             </div>
+        </div>
+    }
+</div>
+
+<div class="metrics-grid">
+    <div class="metric-box">
+        <small>Длительность</small>
+        <strong>@durationMin мин</strong>
+    </div>
+    <div class="metric-box">
+        <small>Рабочих подходов</small>
+        <strong>@workingSets</strong>
+    </div>
+    <div class="metric-box">
+        <small>Тоннаж</small>
+        <strong>@volume.ToString("0.#") @TrainingTargetText.Unit(State.Profile.Units)</strong>
+    </div>
+    @if (prevVolume.HasValue)
+    {
+        decimal diff = volume - prevVolume.Value;
+        <div class="metric-box">
+            <small>К прошлому разу</small>
+            <strong>@(diff >= 0 ? "+" : "")@diff.ToString("0.#") @TrainingTargetText.Unit(State.Profile.Units)</strong>
         </div>
     }
 </div>
@@ -193,23 +193,5 @@ else if (State.Training.Mesocycle is { } meso)
             AdaptationWeek = next,
             AdaptationWeekStartedAt = next.HasValue ? DateTimeOffset.UtcNow : null
         });
-    }
-
-    private string RecText(Recommendation rec, ExercisePlan plan)
-    {
-        if (rec.DurationSeconds.HasValue)
-        {
-            return $"{rec.DurationSeconds} с";
-        }
-        if (rec.Distance.HasValue)
-        {
-            return $"{rec.Distance} м";
-        }
-        string unit = plan.ProgressRevision.HasValue ? plan.LoadUnit : State.Profile.Units;
-        if (plan.ProgressionMode == TrainingProgression.DOUBLE && rec.Weight == plan.Weight && plan.MinReps != plan.MaxReps)
-        {
-            return $"{TrainingTargetText.Weight(rec.Weight, unit)} × {plan.MinReps}–{plan.MaxReps}";
-        }
-        return $"{TrainingTargetText.Weight(rec.Weight, unit)} × {rec.Reps ?? plan.MinReps}";
     }
 }

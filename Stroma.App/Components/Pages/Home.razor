@@ -18,10 +18,6 @@ else if (State.Section == "Итоги" && State.LastCompleted != null)
 {
     <WorkoutSummaryPage @key="State.LastCompleted.Id" />
 }
-else if (State.Section == "Плавание")
-{
-    <CardioPage InitialType="Плавание" />
-}
 else if (State.Section == "Шаблоны")
 {
     <ProgramPage />
@@ -38,7 +34,7 @@ else if (State.Section == "Прогресс")
 {
     <ProgressPage />
 }
-else if (State.Section == "Профиль")
+else if (State.Section is "Настройки" or "Профиль")
 {
     <ProfilePage />
 }

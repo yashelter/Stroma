@@ -27,7 +27,13 @@
                 }
                 <div class="form-grid">
                     <label>Название <input @bind="_name" /></label>
-                    <label>Ключ <input @bind="_key" disabled="@(_original != null)" /></label>
+                    @if (_original == null)
+                    {
+                        <details>
+                            <summary>Ключ для импорта</summary>
+                            <input aria-label="Ключ упражнения" @bind="_key" placeholder="По умолчанию — название" />
+                        </details>
+                    }
                     <label>Рабочих подходов <input type="number" min="1" @bind="_sets" /></label>
                     <label>Отдых, с <input type="number" min="0" @bind="_rest" /></label>
                     <label>Прогрессия
@@ -102,7 +108,7 @@
 {
     ExercisePlan plan = TrainingProgression.Resolve(exercise, State.Training.ProgressFor(exercise.Key));
     <div class="panel" @key="exercise.Key">
-        <h2>@TrainingTargetText.ExerciseName(exercise, State.Training)</h2>
+        <h2>@exercise.Name</h2>
         @if (SportAppState.NeedsStartingWeight(exercise))
         {
             <p class="muted">Укажите стартовый вес</p>

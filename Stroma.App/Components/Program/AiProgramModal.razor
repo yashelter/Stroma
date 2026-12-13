@@ -32,7 +32,7 @@
                     @foreach (PoolExercise exercise in _preview.Exercises)
                     {
                         ExercisePlan plan = TrainingProgression.Resolve(exercise, _preview.ProgressFor(exercise.Key));
-                        <li>@exercise.Name · @exercise.Key · @(SportAppState.NeedsStartingWeight(exercise) ? "Стартовый вес не задан" : TrainingTargetText.Plan(plan))</li>
+                        <li>@exercise.Name · @(SportAppState.NeedsStartingWeight(exercise) ? "Стартовый вес не задан" : TrainingTargetText.Plan(plan))</li>
                     }
                 </ul>
             }

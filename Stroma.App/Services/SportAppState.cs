@@ -42,8 +42,59 @@ public sealed class SportAppState : IDisposable
     public string TodayDraftName { get; set; } = DEFAULT_WORKOUT_NAME;
     public Guid? TodayDraftTemplateId { get; set; }
 
+    private readonly Dictionary<Guid, SetDraft> _drafts = new();
+
+    public SetDraft DraftFor(ExercisePlan exercise)
+    {
+        if (!_drafts.TryGetValue(exercise.Id, out SetDraft? draft))
+        {
+            SetInput? previous = ActiveWorkout?.Sets.LastOrDefault(s => s.ExerciseId == exercise.Id && !s.Warmup);
+            draft = new SetDraft(exercise, previous);
+            _drafts.Add(exercise.Id, draft);
+        }
+        return draft;
+    }
+
+    public int NextExerciseIndex()
+    {
+        if (ActiveWorkout is not WorkoutDocument workout)
+        {
+            return ActiveExerciseIndex;
+        }
+        List<ExercisePlan> exercises = workout.Plan.Exercises;
+        for (int offset = 0; offset < exercises.Count; offset++)
+        {
+            int index = (ActiveExerciseIndex + offset) % exercises.Count;
+            ExercisePlan item = exercises[index];
+            if (workout.SkippedExerciseIds?.Contains(item.Id) != true &&
+                workout.Sets.Count(s => s.ExerciseId == item.Id && !s.Warmup) < item.Sets)
+            {
+                return index;
+            }
+        }
+        return ActiveExerciseIndex;
+    }
+
+    private void RefreshUnchangedDraft(WorkoutDocument workout, Guid exerciseId)
+    {
+        if (!_drafts.TryGetValue(exerciseId, out SetDraft? draft) ||
+            workout.Plan.Exercises.Find(e => e.Id == exerciseId) is not ExercisePlan plan)
+        {
+            return;
+        }
+
+        SetDraft initial = new(plan, workout.Sets.LastOrDefault(s => s.ExerciseId == exerciseId && !s.Warmup));
+        if (draft.Weight == initial.Weight && draft.Reps == initial.Reps &&
+            draft.Distance == initial.Distance && draft.DurationSeconds == initial.DurationSeconds &&
+            !draft.Warmup && !draft.Pain && !draft.TechniqueIssue && draft.Rir == null)
+        {
+            _drafts.Remove(exerciseId);
+        }
+    }
+
     private void ResetWorkoutView()
     {
+        _drafts.Clear();
         ActiveExerciseIndex = 0;
         ShowAllExercises = false;
         TodayDraftKeys = new List<string>();
@@ -53,7 +104,6 @@ public sealed class SportAppState : IDisposable
 
     public List<WorkoutDocument> History { get; private set; } = new();
     public List<MeasurementInput> Measurements { get; private set; } = new();
-    public List<CardioInput> Cardio { get; private set; } = new();
     public List<NutritionInput> Nutrition { get; private set; } = new();
     public List<ExerciseInfo> CustomExercises { get; private set; } = new();
 
@@ -91,7 +141,6 @@ public sealed class SportAppState : IDisposable
             LastCompleted = History.Find(w => w.Id == LastCompleted.Id);
         }
         Measurements = (await _repo.GetMeasurementsAsync(ct)).ToList();
-        Cardio = (await _repo.GetCardioAsync(ct)).ToList();
         Nutrition = (await _repo.GetNutritionAsync(ct)).ToList();
         CustomExercises = (await _repo.GetCustomExercisesAsync(ct)).ToList();
     }
@@ -306,6 +355,7 @@ public sealed class SportAppState : IDisposable
             SetInput stamped = set with { RecordedAt = set.RecordedAt ?? DateTimeOffset.UtcNow, Version = set.Version + 1 };
             await _repo.UpsertSetAsync(active.Id, stamped, canonicalKey, active.Sets.Count, ct);
             ActiveWorkout = await _repo.GetWorkoutByIdAsync(active.Id, ct);
+            _drafts.Remove(set.ExerciseId);
             Notify();
             return true;
         }
@@ -331,6 +381,7 @@ public sealed class SportAppState : IDisposable
             if (ActiveWorkout?.Id == workoutId)
             {
                 ActiveWorkout = await _repo.GetWorkoutByIdAsync(workoutId, ct);
+                RefreshUnchangedDraft(target, set.ExerciseId);
             }
             else
             {
@@ -352,7 +403,12 @@ public sealed class SportAppState : IDisposable
             await _repo.DeleteSetAsync(workoutId, setId, ct);
             if (ActiveWorkout?.Id == workoutId)
             {
+                WorkoutDocument previous = ActiveWorkout;
                 ActiveWorkout = await _repo.GetWorkoutByIdAsync(workoutId, ct);
+                if (previous.Sets.Find(s => s.Id == setId) is SetInput removed)
+                {
+                    RefreshUnchangedDraft(previous, removed.ExerciseId);
+                }
             }
             else
             {
@@ -585,13 +641,6 @@ public sealed class SportAppState : IDisposable
         Notify();
     }
 
-    public async Task DeleteCardioAsync(Guid id, CancellationToken ct = default)
-    {
-        await _repo.DeleteCardioAsync(id, ct);
-        Cardio.RemoveAll(item => item.Id == id);
-        Notify();
-    }
-
     public async Task DeleteNutritionAsync(Guid id, CancellationToken ct = default)
     {
         await _repo.DeleteNutritionAsync(id, ct);
@@ -603,13 +652,6 @@ public sealed class SportAppState : IDisposable
     {
         await _repo.AddMeasurementAsync(item, ct);
         Measurements = (await _repo.GetMeasurementsAsync(ct)).ToList();
-        Notify();
-    }
-
-    public async Task AddCardioAsync(CardioInput item, CancellationToken ct = default)
-    {
-        await _repo.AddCardioAsync(item, ct);
-        Cardio = (await _repo.GetCardioAsync(ct)).ToList();
         Notify();
     }
 

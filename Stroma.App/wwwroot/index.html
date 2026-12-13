@@ -10,6 +10,7 @@
             || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     </script>
     <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="workout.css" />
 </head>
 <body>
     <div id="app">Загрузка Stroma...</div>
@@ -20,6 +21,10 @@
                 document.documentElement.dataset.theme = theme;
                 if (system) localStorage.removeItem('stromaTheme');
                 else localStorage.setItem('stromaTheme', theme);
+            },
+            showExercise() {
+                document.querySelector('.exercise-tabs .selected')?.scrollIntoView({block: 'nearest', inline: 'center'});
+                window.scrollTo(0, 0);
             },
             dismissModal() {
                 const overlays = document.querySelectorAll('.modal-backdrop, .sheet-backdrop');

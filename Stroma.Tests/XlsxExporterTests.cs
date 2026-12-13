@@ -29,7 +29,9 @@ public sealed class XlsxExporterTests
         using ZipArchive zip = new(ms, ZipArchiveMode.Read);
         Assert.NotNull(zip.GetEntry("xl/workbook.xml"));
         Assert.NotNull(zip.GetEntry("xl/worksheets/sheet1.xml"));
-        Assert.NotNull(zip.GetEntry("xl/worksheets/sheet9.xml"));
+        Assert.NotNull(zip.GetEntry("xl/worksheets/sheet8.xml"));
+        Assert.Null(zip.GetEntry("xl/worksheets/sheet9.xml"));
+        Assert.DoesNotContain(XlsxExporter.BuildSheets(backup), sheet => sheet.Name == "Кардио");
     }
 
     [Fact]
@@ -80,7 +82,7 @@ public sealed class XlsxExporterTests
     public void MetricRowsOmitWeightsAndRepetitionsAndTextIsSafeXml()
     {
         PoolExercise timed = new("plank", "Планка", 1, Mode: TrainingProgression.DURATION, DurationSeconds: 30);
-        PoolExercise distance = new("swim", "Плавание", 1, Mode: TrainingProgression.DISTANCE, Distance: 100);
+        PoolExercise distance = new("carry", "Переноска веса", 1, Mode: TrainingProgression.DISTANCE, Distance: 100);
         ProfileInput profile = new("\u0000=И\u000Bм\u001Fя💪", null, null, 45.359237m, "Сила", "UTC", Units: "lb");
         SportBackup backup = new(2, DateTimeOffset.UtcNow, profile, [], [], [], [], [], [], new([timed, distance], [], new()));
         List<(string Name, List<object?[]> Rows)> sheets = XlsxExporter.BuildSheets(backup);

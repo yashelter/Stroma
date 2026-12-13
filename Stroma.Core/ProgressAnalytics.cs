@@ -58,12 +58,6 @@ public static class ProgressAnalytics
         return Math.Round(waistCm.Value / heightCm.Value, 3);
     }
 
-    public static decimal? SwimmingPacePer100m(int minutes, decimal? distanceMeters)
-    {
-        if (minutes <= 0 || distanceMeters is not > 0) { return null; }
-        return Math.Round(minutes * 100m / distanceMeters.Value, 2);
-    }
-
     public static IReadOnlyList<ChartPoint> RollingWeight(IReadOnlyCollection<MeasurementInput> measurements, DateTime from, DateTime to, string unit = "kg")
     {
         List<(DateTime Day, decimal Weight)> daily = measurements.Where(item => item.Weight.HasValue)

@@ -1,0 +1,109 @@
+main.training-main { margin: .25rem auto 1rem; }
+.workout .progress-track { margin: .3rem 0 .45rem; }
+.exercise-switch, .exercise-tabs, .set-actions, .set-rir, .set-rir .chip-group, .rest-controls {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+}
+.exercise-tabs {
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.exercise-switch button {
+  min-width: 36px;
+  min-height: 38px;
+  padding: .2rem .5rem;
+  font-variant-numeric: tabular-nums;
+}
+.exercise-switch > button { font-size: 1.3rem; }
+.exercise-tabs button { flex: 1; }
+.exercise-tabs .done, .set-feedback {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: transparent;
+}
+.exercise-picker { padding: .85rem; }
+.exercise-picker > button { margin-top: .5rem; justify-content: space-between; text-align: left; }
+.exercise-picker small { white-space: nowrap; }
+.current-exercise.panel {
+  margin: .5rem 0;
+  padding: clamp(.55rem, 2.5vw, 1rem);
+  border-radius: 16px;
+}
+.exercise h2 { font-size: 1.2rem; }
+.exercise .muted { font-size: .85rem; }
+.exercise .comparison { margin: .45rem 0; }
+.exercise .comparison > div { padding: .4rem .55rem; }
+.exercise .comparison strong { font-size: .92rem; }
+.exercise .sliders { gap: .35rem; margin: .45rem 0; }
+.exercise .slider-row { gap: .12rem .35rem; }
+.exercise .slider-row input[type="range"] { min-height: 28px; }
+.exercise .slider-row input[type="number"] { font-weight: 700; font-size: 1.05rem; padding-inline: .15rem; appearance: textfield; }
+.exercise .slider-row input::-webkit-inner-spin-button { appearance: none; }
+@media (max-width: 640px) {
+  .exercise .slider-row { grid-template-columns: minmax(0, 1fr) 40px 76px 40px; }
+}
+.exercise .set-flags { font-size: .82rem; gap: .3rem .6rem; margin: .3rem 0; }
+.set-flags label { min-height: 34px; gap: .25rem; }
+.set-flags input { margin: 0; accent-color: var(--accent); }
+.set-rir .chip-group { flex: 1; }
+.set-rir .chip { flex: 1; padding: 0; min-height: 36px; }
+.set-submit { margin: .55rem 0; }
+.set-submit button { font-weight: 700; min-height: 48px; }
+.set-actions button { flex: 1; }
+.exercise details { margin: .5rem 0 0; font-size: .88rem; }
+.exercise summary { cursor: pointer; color: var(--accent-text); padding: .3rem 0; }
+.set-feedback {
+  margin-top: .45rem;
+  padding: .45rem .7rem;
+  border-radius: .75rem;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+html:has(.rest-screen) { overflow: hidden; }
+.rest-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+}
+.rest-content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  max-width: 460px;
+  min-height: 100%;
+  margin: auto;
+  padding: 1rem;
+  gap: clamp(.6rem, 2vh, 1.45rem);
+  overflow-wrap: anywhere;
+}
+.rest-clock strong {
+  display: block;
+  font-size: clamp(4rem, min(23vw, 15vh), 7rem);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.05em;
+  line-height: 1.1;
+}
+.rest-controls button { flex: 1; padding: .5rem; }
+.rest-next {
+  display: grid;
+  padding: .8rem;
+  border-radius: 1rem;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.rest-next strong { font-size: 1.2rem; }
+.rest-advice { font-size: .92rem; }
+.rest-footer { display: grid; gap: .5rem; }
+.rest-footer button { min-height: 50px; }
+@media (max-height: 680px) and (max-width: 640px) {
+  .exercise .slider-row input[type="range"] { min-height: 22px; }
+  .exercise .eyebrow { font-size: .64rem; }
+  .rest-content { gap: .5rem; padding: .6rem; }
+}

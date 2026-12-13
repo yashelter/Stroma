@@ -29,6 +29,44 @@ public sealed class SqliteRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task RetiredStarterIsRemovedWithoutAffectingUserPlansHistoryOrLegacyRecordsAsync()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        await repo.InitializeAsync();
+        TrainingLibrary initial = await repo.GetTrainingLibraryAsync();
+        PoolExercise starter = new($"swimming:{Guid.NewGuid():N}", "Плавание · 30–45 минут", 1, 0, 1, [30], 60,
+            Mode: TrainingProgression.DURATION, DurationSeconds: 1800, DurationStep: 300);
+        PoolExercise shared = starter with { Key = $"swimming:{Guid.NewGuid():N}", LoadUnit = "time", RepsByStage = null };
+        PoolExercise custom = starter with { Key = "my_swim" };
+        WorkoutTemplate userPlan = new(Guid.NewGuid(), "Плавание", [custom.Key]);
+        WorkoutTemplate combined = new(Guid.NewGuid(), "Мой план", [shared.Key, custom.Key]);
+        TrainingLibrary previous = initial with
+        {
+            Exercises = [starter, shared, custom],
+            Workouts = [new(Guid.NewGuid(), "Плавание", [starter.Key]), userPlan, combined],
+            Progress = new() { [starter.Key] = new(DurationSeconds: 2100) }
+        };
+        Assert.True(await repo.TrySaveTrainingLibraryAsync(previous));
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        CardioInput record = new(Guid.NewGuid(), now, "Плавание", 30, null, null);
+        await repo.AddCardioAsync(record);
+        ExercisePlan plan = TrainingProgression.Resolve(starter, new());
+        WorkoutDocument completed = new(Guid.NewGuid(), Guid.Empty, 0, new(Guid.NewGuid(), "Плавание", [plan]),
+            now.AddMinutes(-30), now, [], 1);
+        await repo.SaveWorkoutAsync(completed);
+
+        TrainingLibrary migrated = await repo.GetTrainingLibraryAsync();
+        Assert.DoesNotContain(migrated.Exercises, e => e.Key == starter.Key);
+        Assert.DoesNotContain(starter.Key, migrated.Progress.Keys);
+        Assert.Equal([userPlan.Id, combined.Id], migrated.Workouts.Select(w => w.Id));
+        Assert.Contains(migrated.Exercises, e => e.Key == shared.Key);
+        Assert.Contains(migrated.Exercises, e => e.Key == custom.Key);
+        await repo.ImportBackupAsync(await repo.ExportBackupAsync());
+        Assert.Equal(record, Assert.Single(await repo.GetCardioAsync()));
+        Assert.Equal(completed.Id, Assert.Single(await repo.GetWorkoutHistoryAsync()).Id);
+    }
+
+    [Fact]
     public async Task FullLifecycleWorksOfflineInSqlite()
     {
         SqliteSportRepository repo = new(_dbPath);

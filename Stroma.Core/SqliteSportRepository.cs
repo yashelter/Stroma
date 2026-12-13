@@ -288,14 +288,14 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
         read.CommandText = "SELECT document_json FROM training_library WHERE id = 1;";
         if (await read.ExecuteScalarAsync(ct) is string json)
         {
-            return JsonSerializer.Deserialize<TrainingLibrary>(json, JsonOptions)!;
+            return TrainingMigration.RemoveRetiredStarter(JsonSerializer.Deserialize<TrainingLibrary>(json, JsonOptions)!);
         }
 
         ProfileInput profile = await GetProfileAsync(ct);
         TrainingLibrary initial = TrainingMigration.FromProgram(await GetActiveProgramAsync(ct), profile.Units);
         await InsertTrainingLibraryAsync(conn, null, initial, ct);
         string saved = (string)(await read.ExecuteScalarAsync(ct))!;
-        return JsonSerializer.Deserialize<TrainingLibrary>(saved, JsonOptions)!;
+        return TrainingMigration.RemoveRetiredStarter(JsonSerializer.Deserialize<TrainingLibrary>(saved, JsonOptions)!);
     }
 
     public async Task<bool> TrySaveTrainingLibraryAsync(TrainingLibrary library, CancellationToken ct = default)

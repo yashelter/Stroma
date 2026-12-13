@@ -207,8 +207,10 @@ public sealed class WorkoutFlowTests : IDisposable
         string json = System.Text.Json.JsonSerializer.Serialize(await repo.ExportBackupAsync());
         await state.SaveProfileAsync(state.Profile with { Weight = 90 });
         await state.DeleteMeasurementAsync(Assert.Single(state.Measurements).Id);
-        WorkoutTemplate workout = state.Training.Workouts.Single(w => w.Name == "Плавание");
-        Assert.Null(await state.StartWorkoutAsync(workout.Name, workout.ExerciseKeys));
+        PoolExercise press = new("test-press", "Жим", 2, 60m, 2.5m, [10]);
+        TrainingLibrary pool = Assert.IsType<TrainingLibrary>(TrainingImport.MergeExercises([press], state.Training).Library);
+        Assert.True(await state.SaveTrainingAsync(pool));
+        Assert.Null(await state.StartWorkoutAsync("Силовая", [press.Key]));
         await state.CompleteActiveWorkoutAsync();
         _platform.Start(60);
         Assert.True(await state.ImportJsonBackupAsync(json));
@@ -217,6 +219,43 @@ public sealed class WorkoutFlowTests : IDisposable
         Assert.Empty(state.History);
         Assert.Equal(80m, state.Profile.Weight);
         Assert.Equal(85m, Assert.Single(state.Measurements).Waist);
+    }
+
+    [Fact]
+    public async Task SwitchingExercisesKeepsDraftsUntilWorkoutEndsAsync()
+    {
+        using SportAppState state = new(new SqliteSportRepository(_dbPath), _platform, _platform);
+        await state.InitializeAsync();
+        PoolExercise press = new("press", "Жим", 1, 60m, 2.5m, [12, 10]);
+        PoolExercise row = new("row", "Тяга", 1, 40m, 2.5m, [12, 10]);
+        TrainingLibrary pool = Assert.IsType<TrainingLibrary>(TrainingImport.MergeExercises([press, row], state.Training).Library);
+        Assert.True(await state.SaveTrainingAsync(pool));
+        Assert.Null(await state.StartWorkoutAsync("Силовая", [press.Key, row.Key]));
+        WorkoutDocument workout = Assert.IsType<WorkoutDocument>(state.ActiveWorkout);
+        ExercisePlan first = workout.Plan.Exercises[0];
+        ExercisePlan second = workout.Plan.Exercises[1];
+        SetDraft draft = state.DraftFor(first);
+        draft.Weight = 62.5m;
+        draft.Reps = 9;
+        state.ActiveExerciseIndex = 1;
+        Assert.Equal(40m, state.DraftFor(second).Weight);
+        Assert.True(await state.SaveSetAsync(new SetInput(Guid.NewGuid(), second.Id, 35m, 10, true, false, false)));
+        Assert.Equal(40m, state.DraftFor(second).Weight);
+        Assert.Equal(1, state.NextExerciseIndex());
+        Assert.True(await state.SaveSetAsync(new SetInput(Guid.NewGuid(), second.Id, 42.5m, 11, false, false, false)));
+        Assert.Equal(42.5m, state.DraftFor(second).Weight);
+        SetInput working = Assert.Single(state.ActiveWorkout!.Sets, s => !s.Warmup);
+        await state.UpdateSetInWorkoutAsync(workout.Id, working with { Weight = 45m });
+        Assert.Equal(45m, state.DraftFor(second).Weight);
+        state.DraftFor(second).Reps = 8;
+        await state.UpdateSetInWorkoutAsync(workout.Id, working with { Weight = 50m });
+        Assert.Equal(8, state.DraftFor(second).Reps);
+        state.ActiveExerciseIndex = state.NextExerciseIndex();
+        Assert.Equal(0, state.ActiveExerciseIndex);
+        Assert.Equal(62.5m, state.DraftFor(first).Weight);
+        Assert.Equal(9, state.DraftFor(first).Reps);
+        await state.DiscardActiveWorkoutAsync();
+        Assert.NotSame(draft, state.DraftFor(first));
     }
 
     public void Dispose()

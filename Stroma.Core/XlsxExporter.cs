@@ -149,17 +149,6 @@ public static class XlsxExporter
         }
         sheets.Add(("Подходы", setRows));
 
-        List<object?[]> cardioRows = new()
-        {
-            new object?[] { "Id", "Дата", "Тип", "Минуты", "Дистанция, м", "Темп, мин на 100 м", "Стиль", "Интервалы", "Интенсивность RPE", "Комментарий" }
-        };
-        foreach (CardioInput c in data.Cardio.OrderByDescending(x => x.At))
-        {
-            decimal? pace = string.Equals(c.Type, "Плавание", StringComparison.OrdinalIgnoreCase) ? ProgressAnalytics.SwimmingPacePer100m(c.Minutes, c.Distance) : null;
-            cardioRows.Add([c.Id.ToString(), c.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), c.Type, c.Minutes, c.Distance, pace, c.Style ?? "", c.Intervals, c.PerceivedIntensity, c.Comment ?? ""]);
-        }
-        sheets.Add(("Кардио", cardioRows));
-
         List<object?[]> measRows = new()
         {
             new object?[] { "Id", "Дата", weightField, "Талия, см", "Грудь, см", "Плечи, см", "Руки, см", "Бедро, см", "WHtR" }
@@ -188,7 +177,6 @@ public static class XlsxExporter
         progressRows.Add(["Завершённые тренировки", data.Workouts.Count(w => w.CompletedAt.HasValue)]);
         progressRows.Add(["Всего рабочих подходов", data.Workouts.SelectMany(w => w.Sets).Count(s => !s.Warmup)]);
         progressRows.Add([volumeField, data.Workouts.Sum(w => ProgressAnalytics.WorkingVolume(w, volumeUnit))]);
-        progressRows.Add(["Всего кардио, мин", data.Cardio.Sum(c => c.Minutes)]);
         sheets.Add(("Прогресс", progressRows));
 
         List<object?[]> aiRows = new()

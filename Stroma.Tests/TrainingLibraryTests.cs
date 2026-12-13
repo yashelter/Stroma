@@ -88,7 +88,7 @@ public sealed class TrainingLibraryTests
     public void DurationAndDistanceKeepTheirOwnTargets()
     {
         PoolExercise timed = new("plank", "Планка", 1, 0, 1, null, Mode: TrainingProgression.DURATION, DurationSeconds: 30);
-        PoolExercise distance = new("swim", "Плавание", 1, 0, 1, null, Mode: TrainingProgression.DISTANCE, Distance: 100);
+        PoolExercise distance = new("carry", "Переноска веса", 1, 0, 1, null, Mode: TrainingProgression.DISTANCE, Distance: 100);
         ExerciseProgress progress = new();
         ExercisePlan timeTarget = TrainingProgression.Resolve(timed, progress);
         ExercisePlan distanceTarget = TrainingProgression.Resolve(distance, progress);
@@ -322,7 +322,10 @@ public sealed class TrainingLibraryTests
         Assert.Equal(TrainingProgression.DOUBLE, press.Mode);
         Assert.Equal(8, press.MinReps);
         Assert.Equal(12, press.MaxReps);
-        Assert.Equal("time", library.Exercises.Single(e => e.Name.StartsWith("Плавание")).LoadUnit);
+        Assert.DoesNotContain(library.Exercises, e => e.Key.StartsWith("swimming:"));
+        Assert.DoesNotContain(library.Workouts, w => w.Name == "Плавание");
+        Assert.DoesNotContain(ExerciseCatalog.BuiltIn, e => e.Category == "Кардио");
+        Assert.Equal("time", library.Exercises.Single(e => e.Key == "plank").LoadUnit);
         PoolExercise updated = press with { StartWeight = 60 };
         Assert.False(TrainingImport.NeedsReset(library, updated));
         TrainingLibrary? result = TrainingImport.MergeExercises([updated], library).Library;
@@ -354,7 +357,7 @@ public sealed class TrainingLibraryTests
     public void NonWeightModesDoNotRequireWeightStep()
     {
         PoolExercise timed = new("plank", "Планка", 1, Step: 0, Mode: TrainingProgression.DURATION, DurationSeconds: 30);
-        PoolExercise distance = new("swim", "Плавание", 1, Step: 0, Mode: TrainingProgression.DISTANCE, Distance: 100);
+        PoolExercise distance = new("carry", "Переноска веса", 1, Step: 0, Mode: TrainingProgression.DISTANCE, Distance: 100);
         PoolExercise manual = new("pull", "Подтягивания", 1, Step: 0, Mode: TrainingProgression.MANUAL, RepsByStage: [10]);
         Assert.Empty(TrainingImport.MergeExercises([timed, distance, manual], TrainingLibrary.Empty).Errors);
         Assert.Null(TrainingImport.MergeExercises([manual with { RepsByStage = [] }], TrainingLibrary.Empty).Library);

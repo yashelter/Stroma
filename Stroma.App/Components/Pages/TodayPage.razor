@@ -134,19 +134,11 @@ else
                 <strong>@State.Profile.TargetProtein г</strong>
             </div>
         }
-        @if (ShowMetric("swimming"))
-        {
-            <div class="metric-box">
-                <small>Плавание (всего)</small>
-                <strong>@TotalSwimmingMinutes мин</strong>
-            </div>
-        }
     </div>
 }
 
 
 <div class="actions">
-    <button @onclick='() => { State.Section = "Плавание"; State.Notify(); }'>Записать кардио или плавание</button>
     <button @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
 </div>
 
@@ -191,7 +183,7 @@ else
         (State.Profile.VisibleTodayMetrics ?? "").Contains(key, StringComparison.OrdinalIgnoreCase);
 
     private bool HasVisibleMetrics =>
-        ShowMetric("weight") || ShowMetric("workouts") || ShowMetric("calories") || ShowMetric("protein") || ShowMetric("swimming");
+        ShowMetric("weight") || ShowMetric("workouts") || ShowMetric("calories") || ShowMetric("protein");
 
     private string LatestRollingWeightText
     {
@@ -203,7 +195,6 @@ else
     }
 
     private int WorkoutsLast7Days => State.History.Count(w => w.CompletedAt.HasValue && w.StartedAt.ToLocalTime().Date >= DateTime.Today.AddDays(-6));
-    private int TotalSwimmingMinutes => State.Cardio.Where(c => c.Type == "Плавание").Sum(c => c.Minutes);
 
     private void SelectTemplate(ChangeEventArgs args)
     {

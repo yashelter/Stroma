@@ -15,8 +15,8 @@
 
         <ApplicationTitle>STROMA</ApplicationTitle>
         <ApplicationId>com.stroma.diary</ApplicationId>
-        <ApplicationDisplayVersion>1.5.2</ApplicationDisplayVersion>
-        <ApplicationVersion>10502</ApplicationVersion>
+        <ApplicationDisplayVersion>1.6.0</ApplicationDisplayVersion>
+        <ApplicationVersion>10600</ApplicationVersion>
         <WindowsPackageType>None</WindowsPackageType>
 
         <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">26.0</SupportedOSPlatformVersion>
