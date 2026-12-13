@@ -322,6 +322,14 @@ h3 { font-size: 1.02rem; margin: .85rem 0 .4rem; }
   justify-content: center;
   padding: 12px;
 }
+.modal-card, .sheet-card {
+  max-height: 88vh;
+  max-height: min(88dvh, 100%);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 1rem;
+  overflow-wrap: anywhere;
+}
 .modal-card {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -329,8 +337,6 @@ h3 { font-size: 1.02rem; margin: .85rem 0 .4rem; }
   padding: 1rem;
   width: 100%;
   max-width: 600px;
-  max-height: 88vh;
-  overflow-y: auto;
 }
 
 .muscle-bar { display: grid; gap: .25rem; margin: .45rem 0; }
@@ -356,16 +362,9 @@ pre { overflow: auto; max-height: 20rem; white-space: pre-wrap; overflow-wrap: a
   border-radius: 18px 18px 0 0;
   width: 100%;
   max-width: 560px;
-  max-height: 88vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
 }
 .sheet-body {
   padding: .9rem 1rem 1.25rem;
-  overflow-y: auto;
-  display: grid;
-  gap: .85rem;
 }
 .empty-state {
   text-align: center;
