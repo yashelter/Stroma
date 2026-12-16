@@ -33,6 +33,82 @@ public sealed class TrainingLibraryTests
     }
 
     [Fact]
+    public void StageSetTargetsControlCompletionAndMatchPreviewAcrossCycleBoundary()
+    {
+        PoolExercise exercise = PRESS with { RepsByStage = [12, 8], SetsByStage = [1, 3] };
+        ExerciseProgress initial = new(Cycle: 3, CycleStart: 70m);
+        ExercisePlan first = TrainingProgression.Resolve(exercise, initial);
+        Assert.Equal(1, first.Sets);
+        ExercisePlan preview = TrainingProgression.NextCycleTarget(exercise, initial);
+        Assert.Equal(3, preview.Sets);
+        Assert.Equal(8, preview.MinReps);
+        Assert.Equal(72.5m, preview.Weight);
+        Assert.Equal(2, preview.ExerciseStage);
+        (Recommendation rec, ExerciseProgress? advanced) = TrainingProgression.Recommend(
+            exercise, initial, Session(first, 1, 12), first, []);
+        Assert.NotNull(advanced);
+        Assert.Equal(preview.Sets, rec.Sets);
+        Assert.Equal(preview.MinReps, rec.Reps);
+        Assert.Equal(preview.Weight, rec.Weight);
+        ExercisePlan peak = TrainingProgression.Resolve(exercise, advanced);
+        Assert.Equal(preview with { Id = peak.Id }, peak);
+        Assert.Null(TrainingProgression.Recommend(exercise, advanced, Session(peak, 2, 8, 8), peak, []).Next);
+
+        ExercisePlan restart = TrainingProgression.NextCycleTarget(exercise, advanced);
+        Assert.Equal(4, restart.ExerciseCycle);
+        Assert.Equal(1, restart.ExerciseStage);
+        Assert.Equal(1, restart.Sets);
+        Assert.Equal(12, restart.MinReps);
+        Assert.Equal(72.5m, restart.Weight);
+        (Recommendation nextCycle, ExerciseProgress? wrapped) = TrainingProgression.Recommend(
+            exercise, advanced, Session(peak, 3, 8, 8, 8), peak, []);
+        Assert.NotNull(wrapped);
+        Assert.Equal(1, nextCycle.Sets);
+        Assert.Equal(2, wrapped.Revision);
+        ExercisePlan target = TrainingProgression.Resolve(exercise, wrapped);
+        Assert.Equal(restart with { Id = target.Id }, target);
+    }
+
+    [Fact]
+    public void StageImportComparesEffectiveSetsAndPreservesLegacyProgress()
+    {
+        ExerciseProgress progress = new(Stage: 1, Revision: 5);
+        TrainingLibrary library = new([PRESS], [], new() { [PRESS.Key] = progress });
+        PoolExercise uniform = PRESS with { SetsByStage = [2, 2, 2, 2] };
+        Assert.True(TrainingImport.SameSettings(PRESS, uniform));
+        Assert.True(TrainingImport.SameSettings(uniform, PRESS));
+        Assert.Equal(2, TrainingProgression.Resolve(PRESS, progress).Sets);
+        Assert.Equal(progress, TrainingImport.MergeExercises([uniform], library).Library?.ProgressFor(PRESS.Key));
+        const string JSON = """
+            {"exercises":[{"key":"press","name":"Жим","sets":2,"startWeight":60,"step":2.5,"repsByStage":[12,10,8,6],"setsByStage":[2,3,4,5]}]}
+            """;
+        Assert.Null(TrainingImport.Parse(JSON, library, true).Library);
+        TrainingLibrary? reset = TrainingImport.Parse(JSON, library, true, resetChanged: true).Library;
+        Assert.NotNull(reset);
+        Assert.Equal(new ExerciseProgress(Revision: 6), reset.ProgressFor(PRESS.Key));
+        Assert.Equal([2, 3, 4, 5], Assert.Single(reset.Exercises).SetsByStage);
+        Assert.Equal(reset.Progress, TrainingImport.Parse(JSON, reset, true).Library?.Progress);
+    }
+
+    [Fact]
+    public void StageSetsRequireCycleAndOnePositiveCountPerStage()
+    {
+        PoolExercise[] invalid =
+        [
+            PRESS with { SetsByStage = [] },
+            PRESS with { SetsByStage = [1, 2] },
+            PRESS with { SetsByStage = [1, 2, 3, 4, 5] },
+            PRESS with { SetsByStage = [1, 2, 0, 3] },
+            PRESS with { SetsByStage = [1, 2, -1, 3] },
+            PRESS with { Mode = TrainingProgression.MANUAL, RepsByStage = [10], SetsByStage = [1] }
+        ];
+        foreach (PoolExercise item in invalid)
+        {
+            Assert.Null(TrainingImport.MergeExercises([item], TrainingLibrary.Empty).Library);
+        }
+    }
+
+    [Fact]
     public void TwoMissesAcrossDifferentSessionsRecommendRestartAtSameStart()
     {
         ExerciseProgress progress = new(Stage: 2, CycleStart: 62.5m);
@@ -45,8 +121,10 @@ public sealed class TrainingLibraryTests
         Assert.Null(TrainingProgression.Recommend(PRESS, progress, miss, first, [miss]).Next);
         Assert.Null(TrainingProgression.Recommend(PRESS, progress, miss, first, [miss, secondMiss]).Next);
         (Recommendation rec, ExerciseProgress? next) = TrainingProgression.Recommend(PRESS, progress, secondMiss, second, [miss, skipped, secondMiss]);
+        Assert.True(rec.RequiresReview);
         Assert.Equal(62.5m, rec.Weight);
         Assert.Equal(12, rec.Reps);
+        Assert.Equal(2, rec.Sets);
         Assert.Equal(0, next?.Stage);
         Assert.Equal(1, next?.Cycle);
     }
@@ -82,6 +160,10 @@ public sealed class TrainingLibraryTests
         workout.Sets[3] = workout.Sets[3] with { Weight = 40m };
 
         Assert.Equal(62.5m, TrainingProgression.Recommend(PRESS, progress, workout, plan, []).Recommendation.Weight);
+        workout.Sets[0] = workout.Sets[0] with { Pain = true };
+        (Recommendation review, ExerciseProgress? next) = TrainingProgression.Recommend(PRESS, progress, workout, plan, []);
+        Assert.True(review.RequiresReview);
+        Assert.Null(next);
     }
 
     [Fact]

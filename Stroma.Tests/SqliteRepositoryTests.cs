@@ -262,13 +262,31 @@ CREATE TABLE sets (
             library with { Mesocycle = new(DeloadWeightFactor: 1.1m) },
             library with { Mesocycle = new(DeloadSetFactor: 0m) },
             library with { Exercises = [new("press", "Жим", 0, 60, RepsByStage: [10])] },
-            library with { Exercises = [new("press", "Жим", 2, 60, RepsByStage: [-1])] }
+            library with { Exercises = [new("press", "Жим", 2, 60, RepsByStage: [-1])] },
+            library with { Exercises = [new("press", "Жим", 2, 60, RepsByStage: [10, 8], SetsByStage: [3])] },
+            library with { Exercises = [new("press", "Жим", 2, 60, RepsByStage: [10, 8], SetsByStage: [3, 0])] }
         ];
         foreach (TrainingLibrary training in invalid)
         {
             await Assert.ThrowsAsync<InvalidDataException>(() => repo.ImportBackupAsync(empty with { Training = training }));
         }
         Assert.Single(await repo.GetMeasurementsAsync());
+    }
+
+    [Fact]
+    public async Task BackupPreservesStageSpecificSetsAndCurrentStageAsync()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        await repo.InitializeAsync();
+        SportBackup empty = await repo.ExportBackupAsync();
+        PoolExercise press = new("press", "Жим", 2, 60, RepsByStage: [10, 8], SetsByStage: [2, 4]);
+        TrainingLibrary training = new([press], [], new() { [press.Key] = new(Stage: 1) });
+        await repo.ImportBackupAsync(empty with { Training = training });
+        await repo.ImportBackupAsync(await repo.ExportBackupAsync());
+        TrainingLibrary restored = await repo.GetTrainingLibraryAsync();
+        PoolExercise exercise = Assert.Single(restored.Exercises);
+        Assert.Equal([2, 4], exercise.SetsByStage);
+        Assert.Equal(4, TrainingProgression.Resolve(exercise, restored.ProgressFor(press.Key)).Sets);
     }
 
     [Fact]

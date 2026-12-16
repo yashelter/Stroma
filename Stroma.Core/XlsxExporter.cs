@@ -81,7 +81,7 @@ public static class XlsxExporter
         {
             List<object?[]> exerciseRows = new()
             {
-                new object?[] { "Ключ", "Упражнение", "Режим", "Единица нагрузки", "Подходы", "Повторы по ступеням", "Шаг веса", "Цикл", "Ступень", "Начальный вес цикла", "Целевой вес", "Целевые повторы", "Целевое время, с", "Целевая дистанция, м" }
+                new object?[] { "Ключ", "Упражнение", "Режим", "Единица нагрузки", "Подходы", "Повторы по ступеням", "Шаг веса", "Цикл", "Ступень", "Начальный вес цикла", "Целевой вес", "Целевые повторы", "Целевое время, с", "Целевая дистанция, м", "Подходы по ступеням" }
             };
             foreach (PoolExercise exercise in training.Exercises)
             {
@@ -94,7 +94,8 @@ public static class XlsxExporter
                 decimal? cycleStart = metric || isDouble ? null : (progress.CycleStart ?? exercise.StartWeight);
                 exerciseRows.Add([exercise.Key, exercise.Name, exercise.Mode, exercise.LoadUnit, plan.Sets,
                     metric ? null : stageOrRange, metric ? null : exercise.Step, plan.ExerciseCycle, plan.ExerciseStage,
-                    cycleStart, metric ? null : plan.Weight, targetReps, plan.TargetDurationSeconds, plan.TargetDistance]);
+                    cycleStart, metric ? null : plan.Weight, targetReps, plan.TargetDurationSeconds, plan.TargetDistance,
+                    exercise.Mode == TrainingProgression.CYCLE ? string.Join(", ", exercise.CycleSets()) : null]);
             }
             List<object?[]> templateRows = new()
             {

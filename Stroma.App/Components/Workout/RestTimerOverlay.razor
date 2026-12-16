@@ -51,7 +51,10 @@
         {
             string unit = Previous.ProgressRevision.HasValue ? Previous.LoadUnit : State.Profile.Units;
             <div class="rest-advice">
-                <strong>На следующий раз · @TrainingTargetText.RecommendationText(Preview, Previous, unit)</strong>
+                @if (Previous.IncreaseAllowed && State.ActiveWorkout?.IsDeload != true && !Preview.RequiresReview)
+                {
+                    <strong>На следующий раз · @TrainingTargetText.RecommendationText(Preview, Previous, unit)</strong>
+                }
                 <div>@Preview.Reason</div>
             </div>
         }

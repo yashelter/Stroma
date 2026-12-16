@@ -18,7 +18,11 @@ public sealed record PoolExercise(
     string? Notes = null,
     int? MinReps = null,
     int? MaxReps = null,
-    string? Muscles = null);
+    string? Muscles = null,
+    List<int>? SetsByStage = null)
+{
+    internal IEnumerable<int> CycleSets() => SetsByStage ?? Enumerable.Repeat(Sets, RepsByStage?.Count ?? 0);
+}
 
 public sealed record WorkoutTemplate(Guid Id, string Name, List<string> ExerciseKeys, string? Notes = null);
 

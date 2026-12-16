@@ -71,6 +71,17 @@
 
 <div class="panel settings-options">
     <div class="settings-row">
+        <h2>Автоприменение рекомендаций</h2>
+        <ActionButton Class="small" Disabled="_savingSetting" OnClick="() => SaveSettingAsync(ToggleAutoApplyAsync)">
+            @(State.Profile.AutoApplyRecommendations ? "Отключить" : "Включить")
+        </ActionButton>
+    </div>
+    <p class="muted">
+        @(State.Profile.AutoApplyRecommendations
+            ? "После завершения тренировки новые цели сохраняются автоматически. Сброс цикла нужно подтвердить вручную."
+            : "Выбирайте новые цели вручную в итогах тренировки.")
+    </p>
+    <div class="settings-row">
         <h2>Адаптация</h2>
         <ActionButton Class="small" Disabled="_savingSetting" OnClick="() => SetAdaptationAsync(State.Profile.AdaptationWeek.HasValue ? null : 1)">
             @(State.Profile.AdaptationWeek.HasValue ? "Отключить" : "Включить")
@@ -189,6 +200,9 @@
             _savingSetting = false;
         }
     }
+
+    private Task ToggleAutoApplyAsync(CancellationToken ct) =>
+        State.SaveProfileAsync(State.Profile with { AutoApplyRecommendations = !State.Profile.AutoApplyRecommendations }, ct);
 
     private Task SetAdaptationAsync(int? week, CancellationToken ct = default) =>
         SaveSettingAsync(token => State.SaveProfileAsync(State.Profile with

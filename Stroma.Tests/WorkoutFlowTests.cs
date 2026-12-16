@@ -16,6 +16,7 @@ public sealed class WorkoutFlowTests : IDisposable
     {
         SportAppState state = new(new SqliteSportRepository(_dbPath), _platform, _platform);
         await state.InitializeAsync();
+        await state.SaveProfileAsync(state.Profile with { AutoApplyRecommendations = false });
         PoolExercise press = new("press", "Жим", 1, 60m, 2.5m, [12, 10]);
         PoolExercise row = new("row", "Тяга", 1, 40m, 2.5m, [12, 10]);
         TrainingLibrary pool = Assert.IsType<TrainingLibrary>(TrainingImport.MergeExercises([press, row], state.Training).Library);
@@ -35,6 +36,7 @@ public sealed class WorkoutFlowTests : IDisposable
 
         SportAppState reopened = new(new SqliteSportRepository(_dbPath), _platform, _platform);
         await reopened.InitializeAsync();
+        Assert.False(reopened.Profile.AutoApplyRecommendations);
         Assert.Equal(first.Id, reopened.ActiveWorkout?.Id);
         Assert.Single(reopened.ActiveWorkout!.Sets);
         await reopened.CompleteActiveWorkoutAsync();
@@ -49,6 +51,7 @@ public sealed class WorkoutFlowTests : IDisposable
         await reopened.ReloadAllAsync();
         WorkoutDocument saved = Assert.Single(reopened.History);
         Assert.Equal(firstPlan.Id, Assert.Single(saved.AcceptedExerciseIds!));
+        Assert.False(saved.AcceptedRecommendations![firstPlan.Id].AppliedAutomatically);
         Assert.Null(reopened.Recommend(saved, firstPlan).Next);
 
         Assert.Null(await reopened.StartWorkoutAsync("Следующее занятие", selected, templateFirst ? null : template));
@@ -103,8 +106,8 @@ public sealed class WorkoutFlowTests : IDisposable
         WorkoutDocument completedWorking = Assert.IsType<WorkoutDocument>(state.LastCompleted);
         Assert.All(completedWorking.Sets, s => Assert.Equal(2, s.Rir));
 
-        ExerciseProgress next = Assert.IsType<ExerciseProgress>(state.Recommend(completedWorking, workingPlan).Next);
-        Assert.True(await state.ApplyRecommendationAsync(completedWorking.Id, workingPlan.Id, next));
+        Assert.Null(state.Recommend(completedWorking, workingPlan).Next);
+        Assert.True(completedWorking.AcceptedRecommendations![workingPlan.Id].AppliedAutomatically);
         Assert.Equal(72.5m, state.Training.ProgressFor(press.Key).WorkingWeight);
 
         // Trigger early deload and start a deload workout
@@ -120,7 +123,14 @@ public sealed class WorkoutFlowTests : IDisposable
         Assert.Equal(2, deloadPlan.Sets);
         Assert.Equal(57.5m, deloadPlan.Weight);
         Assert.False(deloadPlan.IncreaseAllowed);
+        for (int i = 0; i < deloadPlan.Sets; i++)
+        {
+            Assert.True(await state.SaveSetAsync(new SetInput(Guid.NewGuid(), deloadPlan.Id, deloadPlan.Weight,
+                deloadPlan.MaxReps, false, false, false)));
+        }
         await state.CompleteActiveWorkoutAsync();
+        Assert.Null(state.LastCompleted!.AcceptedRecommendations);
+        Assert.Equal(1, state.Training.ProgressFor(press.Key).Revision);
 
         // Advance week out of deload -> Mesocycle 2, week 1; then disable
         Assert.True(await state.AdvanceMesocycleWeekAsync());
@@ -130,6 +140,109 @@ public sealed class WorkoutFlowTests : IDisposable
 
         Assert.True(await state.DisableMesocycleAsync());
         Assert.Null(state.Training.Mesocycle);
+    }
+
+    [Fact]
+    public async Task CompletionAppliesEligibleGoalsOnlyOnceAndPreservesTargetSnapshotsAsync()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        using SportAppState state = new(repo, _platform, _platform);
+        await state.InitializeAsync();
+        Assert.True(state.Profile.AutoApplyRecommendations);
+        PoolExercise press = new("press", "Жим", 1, 60m, 2.5m, [12, 10], SetsByStage: [1, 3]);
+        PoolExercise plank = new("plank", "Планка", 1, Mode: TrainingProgression.DURATION, DurationSeconds: 30, LoadUnit: "time");
+        PoolExercise row = press with { Key = "row", Name = "Тяга" };
+        PoolExercise squat = press with { Key = "squat", Name = "Присед" };
+        PoolExercise legs = press with { Key = "legs", Name = "Жим ногами" };
+        Assert.True(await state.SaveTrainingAsync(state.Training with { Exercises = [press, plank, row, squat, legs] }));
+        Assert.Null(await state.StartWorkoutAsync("Тренировка", [press.Key, plank.Key, row.Key, squat.Key, legs.Key]));
+        WorkoutDocument workout = state.ActiveWorkout!;
+        foreach (ExercisePlan plan in workout.Plan.Exercises)
+        {
+            if (plan.CanonicalKey == row.Key)
+            {
+                Assert.True(await state.SaveSetAsync(new SetInput(Guid.NewGuid(), plan.Id, 10, 5, true, true, false)));
+            }
+            Assert.True(await state.SaveSetAsync(new SetInput(Guid.NewGuid(), plan.Id, plan.Weight,
+                plan.MaxReps, false, false, plan.CanonicalKey == squat.Key, DurationSeconds: plan.TargetDurationSeconds)));
+            if (plan.CanonicalKey == legs.Key)
+            {
+                Assert.True(await state.SkipOrReplaceExerciseAsync(plan.Id));
+            }
+        }
+        int previousVersion = state.Training.Version;
+        await Task.WhenAll(state.CompleteActiveWorkoutAsync(), state.CompleteActiveWorkoutAsync());
+        Assert.Equal(previousVersion + 1, state.Training.Version);
+        await state.ReloadAllAsync();
+        WorkoutDocument saved = Assert.Single(state.History);
+        Assert.Equal(2, saved.AcceptedRecommendations!.Count);
+        ExercisePlan first = workout.Plan.Exercises[0];
+        Recommendation target = saved.AcceptedRecommendations[first.Id];
+        Assert.True(target.AppliedAutomatically);
+        Assert.Equal(3, target.Sets);
+        Assert.Equal(10, target.Reps);
+        Assert.Equal(62.5m, target.Weight);
+        Assert.Equal(35, saved.AcceptedRecommendations[workout.Plan.Exercises[1].Id].DurationSeconds);
+        Assert.False(await state.ApplyRecommendationAsync(saved.Id, first.Id, state.Training.ProgressFor(press.Key)));
+        Assert.Equal(2, state.Training.Progress.Count);
+        Assert.Null(await state.StartWorkoutAsync("Новая", [press.Key]));
+        ExercisePlan following = Assert.Single(state.ActiveWorkout!.Plan.Exercises);
+        Assert.Equal(target.Sets, following.Sets);
+        Assert.Equal(target.Reps, following.MinReps);
+        Assert.Equal(target.Weight, following.Weight);
+    }
+
+    [Fact]
+    public async Task StaleLibraryDoesNotPartiallyCommitCompletionAsync()
+    {
+        SqliteSportRepository repo = new(_dbPath);
+        using SportAppState state = new(repo, _platform, _platform);
+        await state.InitializeAsync();
+        PoolExercise press = new("press", "Жим", 1, 60m, 2.5m, [12, 10]);
+        Assert.True(await state.SaveTrainingAsync(state.Training with { Exercises = [press] }));
+        Assert.Null(await state.StartWorkoutAsync("Жим", [press.Key]));
+        ExercisePlan plan = Assert.Single(state.ActiveWorkout!.Plan.Exercises);
+        Assert.True(await state.SaveSetAsync(new SetInput(Guid.NewGuid(), plan.Id, plan.Weight, 12, false, false, false)));
+        Assert.True(await repo.TrySaveTrainingLibraryAsync(state.Training with { Mesocycle = new() }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => state.CompleteActiveWorkoutAsync());
+        Assert.NotNull(await repo.GetActiveWorkoutAsync());
+        Assert.Empty((await repo.GetTrainingLibraryAsync()).Progress);
+        await state.CompleteActiveWorkoutAsync();
+        Assert.Equal(1, state.Training.ProgressFor(press.Key).Revision);
+        Assert.NotNull(state.Training.Mesocycle);
+    }
+
+    [Fact]
+    public async Task AdaptationAndTwoMissesNeverChangeStageAutomaticallyAsync()
+    {
+        using SportAppState state = new(new SqliteSportRepository(_dbPath), _platform, _platform);
+        await state.InitializeAsync();
+        PoolExercise press = new("press", "Жим", 1, 60m, 2.5m, [12, 10]);
+        Assert.True(await state.SaveTrainingAsync(state.Training with
+        {
+            Exercises = [press], Progress = new() { [press.Key] = new ExerciseProgress(Stage: 1) }
+        }));
+        await state.SaveProfileAsync(state.Profile with { AdaptationWeek = 1 });
+        foreach (int reps in new[] { 10, 9, 9 })
+        {
+            Assert.Null(await state.StartWorkoutAsync("Жим", [press.Key]));
+            ExercisePlan plan = Assert.Single(state.ActiveWorkout!.Plan.Exercises);
+            Assert.True(await state.SaveSetAsync(new SetInput(Guid.NewGuid(), plan.Id, plan.Weight, reps, false, false, false)));
+            await state.CompleteActiveWorkoutAsync();
+            Assert.Null(state.LastCompleted!.AcceptedRecommendations);
+            Assert.Equal(1, state.Training.ProgressFor(press.Key).Stage);
+            if (state.Profile.AdaptationWeek.HasValue)
+            {
+                await state.SaveProfileAsync(state.Profile with { AdaptationWeek = null });
+            }
+        }
+        WorkoutDocument last = state.LastCompleted!;
+        ExercisePlan lastPlan = Assert.Single(last.Plan.Exercises);
+        (Recommendation rec, ExerciseProgress? reset) = state.Recommend(last, lastPlan);
+        Assert.True(rec.RequiresReview);
+        Assert.NotNull(reset);
+        Assert.True(await state.ApplyRecommendationAsync(last.Id, lastPlan.Id, reset));
+        Assert.Equal(0, state.Training.ProgressFor(press.Key).Stage);
     }
 
     [Theory]

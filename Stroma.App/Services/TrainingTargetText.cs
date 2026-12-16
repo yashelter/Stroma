@@ -6,19 +6,19 @@ public static class TrainingTargetText
 {
     public static string RecommendationText(Recommendation rec, ExercisePlan plan, string unit)
     {
+        int sets = rec.Sets ?? plan.Sets;
         if (rec.DurationSeconds.HasValue)
         {
-            return $"{rec.DurationSeconds} с";
+            return $"{sets} × {rec.DurationSeconds} с";
         }
         if (rec.Distance.HasValue)
         {
-            return $"{rec.Distance} м";
+            return $"{sets} × {rec.Distance} м";
         }
-        if (plan.ProgressionMode == TrainingProgression.DOUBLE && rec.Weight == plan.Weight && plan.MinReps != plan.MaxReps)
-        {
-            return $"{Weight(rec.Weight, unit)} × {plan.MinReps}–{plan.MaxReps}";
-        }
-        return $"{Weight(rec.Weight, unit)} × {rec.Reps ?? plan.MinReps}";
+        string reps = plan.ProgressionMode == TrainingProgression.DOUBLE
+            ? Reps(plan)
+            : $"{rec.Reps ?? plan.MinReps} повт.";
+        return $"{sets} × {reps} · {Weight(rec.Weight, unit)}";
     }
 
     public static string Plan(ExercisePlan plan) => plan.ProgressionMode switch

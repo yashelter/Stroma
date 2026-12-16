@@ -18,7 +18,8 @@ public static class TrainingProgression
         decimal weight = isDouble
             ? (progress.WorkingWeight ?? exercise.StartWeight)
             : (progress.CycleStart ?? exercise.StartWeight) + exercise.Step * progress.Stage;
-        return new ExercisePlan(Guid.NewGuid(), exercise.Name, exercise.Sets, minReps, maxReps, weight, exercise.Step,
+        int sets = exercise.Mode == CYCLE && exercise.SetsByStage != null ? exercise.SetsByStage[progress.Stage] : exercise.Sets;
+        return new ExercisePlan(Guid.NewGuid(), exercise.Name, sets, minReps, maxReps, weight, exercise.Step,
             exercise.RestSeconds, ProgressionMode: exercise.Mode, LoadUnit: exercise.LoadUnit, CanonicalKey: exercise.Key,
             TargetDurationSeconds: progress.DurationSeconds ?? exercise.DurationSeconds, DurationStep: exercise.DurationStep,
             TargetDistance: progress.Distance ?? exercise.Distance, DistanceStep: exercise.DistanceStep,
@@ -45,7 +46,7 @@ public static class TrainingProgression
         {
             return (current with { Reason = "Нет рабочих подходов для расчёта." }, null);
         }
-        if (working.Any(s => s.Pain || s.TechniqueIssue))
+        if (workout.Sets.Any(s => s.ExerciseId == plan.Id && (s.Pain || s.TechniqueIssue)))
         {
             return (current with { Reason = "Отмечена боль или проблема с техникой. Проверьте нагрузку.", RequiresReview = true }, null);
         }
@@ -113,7 +114,6 @@ public static class TrainingProgression
                 : (current with { Reason = metric.Reason, RequiresReview = metric.RequiresReview }, null);
         }
 
-        decimal start = progress.CycleStart ?? exercise.StartWeight;
         if (planned.Any(s => s.Reps < plan.MinReps))
         {
             (WorkoutDocument Workout, ExercisePlan Plan)? previous = FindPreviousAttempt(history, exercise.Key, workout, legacyKeys);
@@ -123,17 +123,33 @@ public static class TrainingProgression
                 return (current with { Reason = "Повторите ступень с тем же весом и числом повторов." }, null);
             }
             next = next with { Stage = 0 };
-            return Next(exercise, next, "Два недобора подряд. Предлагаем начать цикл с прежнего стартового веса.");
+            return Next(exercise, next, "Два недобора подряд. Предлагаем начать цикл с прежнего стартового веса.", requiresReview: true);
         }
 
-        if (progress.Stage + 1 < exercise.RepsByStage!.Count)
+        next = AdvanceCycle(exercise, progress);
+        return Next(exercise, next, next.Stage == 0
+            ? "Пиковая ступень выполнена. Следующий цикл начнётся на один шаг выше."
+            : "Цель выполнена. Переходим к следующей ступени.");
+    }
+
+    public static ExercisePlan NextCycleTarget(PoolExercise exercise, ExerciseProgress progress) =>
+        Resolve(exercise, AdvanceCycle(exercise, progress));
+
+    private static ExerciseProgress AdvanceCycle(PoolExercise exercise, ExerciseProgress progress)
+    {
+        if (exercise.Mode != CYCLE || exercise.RepsByStage is not { Count: > 0 })
         {
-            next = next with { Stage = progress.Stage + 1 };
-            return Next(exercise, next, "Цель выполнена. Переходим к следующей ступени.");
+            throw new ArgumentException("Expected a cycle exercise with stages.", nameof(exercise));
         }
 
-        next = next with { Cycle = progress.Cycle + 1, Stage = 0, CycleStart = start + exercise.Step };
-        return Next(exercise, next, "Пиковая ступень выполнена. Следующий цикл начнётся на один шаг выше.");
+        ExerciseProgress next = progress with { Revision = progress.Revision + 1 };
+        if (progress.Stage + 1 < exercise.RepsByStage.Count)
+        {
+            return next with { Stage = progress.Stage + 1 };
+        }
+
+        decimal start = progress.CycleStart ?? exercise.StartWeight;
+        return next with { Cycle = progress.Cycle + 1, Stage = 0, CycleStart = start + exercise.Step };
     }
 
     public static (WorkoutDocument Workout, ExercisePlan Plan)? FindPreviousAttempt(
@@ -224,9 +240,9 @@ public static class TrainingProgression
     }
 
     private static (Recommendation Recommendation, ExerciseProgress Next) Next(
-        PoolExercise exercise, ExerciseProgress progress, string reason)
+        PoolExercise exercise, ExerciseProgress progress, string reason, bool requiresReview = false)
     {
-        decimal start = progress.CycleStart ?? exercise.StartWeight;
-        return (new Recommendation(start + exercise.Step * progress.Stage, reason, Reps: exercise.RepsByStage![progress.Stage]), progress);
+        ExercisePlan target = Resolve(exercise, progress);
+        return (new Recommendation(target.Weight, reason, requiresReview, Reps: target.MinReps, Sets: target.Sets), progress);
     }
 }

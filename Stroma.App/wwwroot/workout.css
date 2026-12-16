@@ -31,12 +31,55 @@ main.training-main { margin: .25rem auto 1rem; }
   padding: clamp(.55rem, 2.5vw, 1rem);
   border-radius: 16px;
 }
-.exercise h2 { font-size: 1.2rem; }
+.exercise-title, .cycle-progress, .set-progress {
+  display: flex;
+  align-items: center;
+  gap: .15rem .5rem;
+  margin: .25rem 0;
+}
+.exercise-title { flex-wrap: wrap; }
+.exercise-title h2 { font-size: 1.2rem; margin: 0 auto 0 0; line-height: 1.18; }
+.exercise-title > span { white-space: nowrap; }
+.cycle-progress, .set-progress {
+  font-size: .86rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+.cycle-progress small { display: block; color: var(--muted); font-size: .76rem; }
+.cycle-next { font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
+.cycle-next strong { color: var(--accent-text); }
+.set-progress progress { flex: 1; min-width: 0; accent-color: var(--accent); }
+.progress-steps {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fit, minmax(1.85rem, 1fr));
+  gap: .2rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  min-width: 0;
+}
+.progress-steps li {
+  background: var(--muted-surface);
+  color: var(--muted);
+  border-radius: .4rem;
+  overflow-wrap: anywhere;
+  padding: .23rem 0;
+  text-align: center;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.progress-steps .done { color: var(--success); background: var(--success-soft); }
+.progress-steps [aria-current="step"] {
+  background: var(--accent-text);
+  color: var(--surface);
+  font-weight: 800;
+}
 .exercise .muted { font-size: .85rem; }
-.exercise .comparison { margin: .45rem 0; }
-.exercise .comparison > div { padding: .4rem .55rem; }
+.exercise .comparison { margin: .32rem 0; }
+.exercise .comparison > div { padding: .3rem .5rem; }
 .exercise .comparison strong { font-size: .92rem; }
-.exercise .sliders { gap: .35rem; margin: .45rem 0; }
+.exercise .sliders { gap: .25rem; margin: .32rem 0; }
 .exercise .slider-row { gap: .12rem .35rem; }
 .exercise .slider-row input[type="range"] { min-height: 28px; }
 .exercise .slider-row input[type="number"] { font-weight: 700; font-size: 1.05rem; padding-inline: .15rem; appearance: textfield; }

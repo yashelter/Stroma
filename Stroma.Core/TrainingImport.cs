@@ -13,7 +13,10 @@ public static class TrainingImport
         У каждого упражнения укажи key (постоянный уникальный ключ), name, sets, startWeight, step, restSeconds,
         loadUnit (kg, lb, bodyweight или time), mode (cycle, double, manual, duration или distance) и при необходимости notes, perDumbbell, muscles (мышцы через запятую).
         Для manual укажи ровно одно число повторений в repsByStage, например [10].
-        Для cycle укажи repsByStage, например [12, 10, 8, 6]. Вес растёт на step после каждой ступени.
+        Для cycle укажи повторы по ступеням repsByStage, например [12, 10, 8, 6]. Вес растёт на step после каждой ступени.
+        Если число рабочих подходов меняется по ступеням, добавь setsByStage, например [2, 3, 3, 4].
+        Для каждой ступени укажи одно положительное целое число подходов. Длина setsByStage должна совпадать с длиной repsByStage.
+        Если подходов всегда одинаковое число, укажи его в sets и оставь setsByStage равным null. Для других режимов setsByStage не используй.
         Для double укажи minReps и maxReps (например 8 и 12). Вес растёт на step, когда все рабочие подходы достигают maxReps.
         Используй заданные мной стартовые веса. Если вес для упражнения неизвестен, укажи 0.
         Для duration укажи durationSeconds и durationStep в секундах. Для distance укажи distance и distanceStep в метрах.
@@ -146,7 +149,9 @@ public static class TrainingImport
     {
         if (exercise.Sets <= 0 || exercise.StartWeight < 0 || exercise.RestSeconds < 0 ||
             exercise.LoadUnit is not ("kg" or "lb" or "bodyweight" or "time") ||
-            exercise.RepsByStage?.Any(reps => reps <= 0) == true)
+            exercise.RepsByStage?.Any(reps => reps <= 0) == true ||
+            exercise.SetsByStage is { } sets && (exercise.Mode != TrainingProgression.CYCLE ||
+                sets.Count != exercise.RepsByStage?.Count || sets.Any(count => count <= 0)))
         {
             return false;
         }
@@ -173,7 +178,17 @@ public static class TrainingImport
         progress != new ExerciseProgress(Revision: progress.Revision);
 
     public static bool SameSettings(PoolExercise left, PoolExercise right) =>
-        (left with { Name = right.Name, Muscles = right.Muscles, Notes = right.Notes, RestSeconds = right.RestSeconds, RepsByStage = right.RepsByStage }) == right &&
+        (left with
+        {
+            Name = right.Name,
+            Muscles = right.Muscles,
+            Notes = right.Notes,
+            RestSeconds = right.RestSeconds,
+            RepsByStage = right.RepsByStage,
+            Sets = right.Sets,
+            SetsByStage = right.SetsByStage
+        }) == right &&
+        (left.Mode == TrainingProgression.CYCLE ? left.CycleSets().SequenceEqual(right.CycleSets()) : left.Sets == right.Sets) &&
         (left.Mode is TrainingProgression.DOUBLE or TrainingProgression.DURATION or TrainingProgression.DISTANCE ||
             (left.RepsByStage ?? []).SequenceEqual(right.RepsByStage ?? []));
 

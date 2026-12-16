@@ -3,46 +3,85 @@
 @{
     ExerciseInfo info = ExerciseCatalog.Find(Exercise.Name, State.CustomExercises, Exercise.CanonicalKey);
     List<SetInput> exSets = State.ActiveWorkout!.Sets.Where(s => s.ExerciseId == Exercise.Id).ToList();
-    int workingCount = exSets.Count(s => !s.Warmup);
+    List<SetInput> workingSets = exSets.Where(s => !s.Warmup).ToList();
+    int workingCount = workingSets.Count;
     bool isSkipped = State.ActiveWorkout.SkippedExerciseIds?.Contains(Exercise.Id) == true;
     decimal step = Exercise.Step > 0 ? Exercise.Step : 2.5m;
     decimal maxSliderWeight = Math.Max(100m, Math.Ceiling((Math.Max(Exercise.Weight, Draft.Weight) * 1.8m + 20m) / step) * step);
 }
 
 <div class="exercise" tabindex="-1" @ref="_editor">
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:.5rem;">
-        <div>
-            <p class="eyebrow">
-                @(Exercise.Muscles ?? info.Muscles)
-                @if (Exercise.PerDumbbell) { <span> · ЗА 1 ГАНТЕЛЬ</span> }
-                @if (!string.IsNullOrWhiteSpace(Exercise.SupersetGroup)) { <span> · СУПЕРСЕТ @Exercise.SupersetGroup</span> }
-            </p>
-            <h2 style="margin:.2rem 0;">@Exercise.Name</h2>
-            <p class="muted" style="margin:0;">
-                @(workingCount >= Exercise.Sets ? $"Выполнено {workingCount} из {Exercise.Sets}" : $"Подход {workingCount + 1} из {Exercise.Sets}")
-                · отдых @Exercise.RestSeconds с
-                @if (Exercise.ExerciseCycle.HasValue)
-                {
-                    <span> · цикл @Exercise.ExerciseCycle, ступень @Exercise.ExerciseStage</span>
-                }
-                @if (!string.IsNullOrWhiteSpace(State.ActiveWorkout.TargetRir))
-                {
-                    <span class="badge" style="margin-left:.35rem;">RIR @State.ActiveWorkout.TargetRir</span>
-                }
-                @if (State.ActiveWorkout.IsDeload)
-                {
-                    <span class="badge warn" style="margin-left:.35rem;">ДЕЛОУД</span>
-                }
-            </p>
-        </div>
+    <p class="eyebrow">
+        @(Exercise.Muscles ?? info.Muscles)
+        @if (Exercise.PerDumbbell) { <span> · ЗА 1 ГАНТЕЛЬ</span> }
+        @if (!string.IsNullOrWhiteSpace(Exercise.SupersetGroup)) { <span> · СУПЕРСЕТ @Exercise.SupersetGroup</span> }
+    </p>
+    <div class="exercise-title">
+        <h2>@Exercise.Name</h2>
+        <span class="muted">Отдых @Exercise.RestSeconds с</span>
+        @if (!string.IsNullOrWhiteSpace(State.ActiveWorkout.TargetRir))
+        {
+            <span class="badge">RIR @State.ActiveWorkout.TargetRir</span>
+        }
+        @if (State.ActiveWorkout.IsDeload)
+        {
+            <span class="badge warn">Разгрузка</span>
+        }
+        else if (!Exercise.IncreaseAllowed)
+        {
+            <span class="badge">Адаптация</span>
+        }
         @if (isSkipped)
         {
             <span class="badge warn">Пропущено</span>
         }
     </div>
 
+    @if (Exercise.ExerciseCycle is int cycle && Exercise.ExerciseStage is int stage)
+    {
+        if (CurrentCycle() is { } data && data.Item.RepsByStage is { } reps)
+        {
+            <div class="cycle-progress">
+                <div>
+                    <strong>Цикл @cycle</strong>
+                    <small>Ступень @stage/@reps.Count</small>
+                </div>
+                <ol class="progress-steps" aria-label="Повторения по ступеням">
+                    @for (int i = 0; i < reps.Count; i++)
+                    {
+                        int number = i + 1;
+                        <li class="@(number < stage ? "done" : "")" aria-current="@(number == stage ? "step" : null)"
+                            aria-label="Ступень @number, @reps[i] повт.">
+                            @reps[i]
+                        </li>
+                    }
+                </ol>
+                <small>повт.</small>
+            </div>
+            if (!Exercise.IncreaseAllowed || State.ActiveWorkout.IsDeload)
+            {
+                <div class="cycle-next">Ступень сохраняется без повышения нагрузки</div>
+            }
+            else if (!isSkipped && !exSets.Any(s => s.Pain || s.TechniqueIssue) &&
+                     workingSets.Take(Exercise.Sets).All(s => s.Weight == Exercise.Weight && s.Reps >= Exercise.MinReps))
+            {
+                ExercisePlan next = TrainingProgression.NextCycleTarget(data.Item, data.Progress);
+                <div class="cycle-next">
+                    @(next.ExerciseCycle != cycle ? $"При успехе · цикл {next.ExerciseCycle}" : "При успехе")
+                    → <strong>@TrainingTargetText.Plan(next)</strong>
+                </div>
+            }
+        }
+        else
+        {
+            <span class="muted">Цикл @cycle · ступень @stage</span>
+        }
+    }
+
     @{
-        (string prevSetText, string? prevSummary) = PreviousAttemptInfo(workingCount);
+        int editingIndex = _editingSetId.HasValue ? workingSets.FindIndex(s => s.Id == _editingSetId) : -1;
+        int currentIndex = editingIndex >= 0 ? editingIndex : workingCount;
+        (string prevSetText, string? prevSummary) = PreviousAttemptInfo(currentIndex);
     }
     <div class="comparison">
         <div>
@@ -53,6 +92,42 @@
             <small>ПРОШЛЫЙ РАЗ</small>
             <strong>@prevSetText</strong>
         </div>
+    </div>
+
+    <div class="set-progress">
+        <strong>
+            @if (Draft.Warmup)
+            {
+                <span>Разминка · @workingCount/@Exercise.Sets</span>
+            }
+            else if (_editingSetId.HasValue && editingIndex >= 0)
+            {
+                <span>Правка · подход @(editingIndex + 1)</span>
+            }
+            else
+            {
+                @(workingCount >= Exercise.Sets || isSkipped ? $"Готово {workingCount}/{Exercise.Sets}" : $"Подход {workingCount + 1}/{Exercise.Sets}")
+            }
+        </strong>
+        @if (Exercise.Sets <= MAX_SET_MARKERS)
+        {
+            <ol class="progress-steps" aria-label="Рабочие подходы">
+                @for (int i = 0; i < Exercise.Sets; i++)
+                {
+                    bool done = i < workingCount;
+                    bool current = !isSkipped && !Draft.Warmup && currentIndex == i;
+                    string result = done ? TrainingTargetText.Set(workingSets[i], Exercise.ProgressionMode, LoadUnit) : "по плану";
+                    <li class="@(done ? "done" : "")" aria-current="@(current ? "step" : null)"
+                        aria-label="Подход @(i + 1), @result" title="@result">
+                        @(done && !current ? "✓" : (i + 1).ToString())
+                    </li>
+                }
+            </ol>
+        }
+        else
+        {
+            <progress aria-label="Выполнено рабочих подходов" value="@workingCount" max="@Exercise.Sets"></progress>
+        }
     </div>
 
     @if (Exercise.ProgressionMode is not (TrainingProgression.DURATION or TrainingProgression.DISTANCE))
@@ -221,6 +296,22 @@
 @code {
     [Parameter, EditorRequired] public ExercisePlan Exercise { get; set; } = default!;
     [Parameter] public EventCallback<SetInput?> OnSetSaved { get; set; }
+
+    private const int MAX_SET_MARKERS = 12;
+
+    private (PoolExercise Item, ExerciseProgress Progress)? CurrentCycle()
+    {
+        string key = TrainingMigration.HistoryKey(State.ActiveWorkout!, Exercise, State.Training.LegacyKeys);
+        PoolExercise? item = State.Training.Exercises.Find(e => e.Key == key);
+        ExerciseProgress progress = State.Training.ProgressFor(key);
+        if (item?.Mode != TrainingProgression.CYCLE || item.RepsByStage is not { Count: > 0 } reps ||
+            progress.Revision != Exercise.ProgressRevision || progress.Cycle != Exercise.ExerciseCycle ||
+            progress.Stage + 1 != Exercise.ExerciseStage || progress.Stage < 0 || progress.Stage >= reps.Count)
+        {
+            return null;
+        }
+        return (item, progress);
+    }
 
     private ElementReference _editor;
     private SetDraft? _edit;

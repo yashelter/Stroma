@@ -35,32 +35,35 @@
             <p>@item.Name <span class="badge">Пропущено</span></p>
             continue;
         }
-        @if (workout.AcceptedExerciseIds?.Contains(item.Id) == true && !_applied.ContainsKey(item.Id))
+        @if (workout.AcceptedExerciseIds?.Contains(item.Id) == true && workout.AcceptedRecommendations?.ContainsKey(item.Id) != true)
         {
             <p>@item.Name <span class="badge ok">Принято</span></p>
             continue;
         }
         (Recommendation rec, ExerciseProgress? next) = State.Recommend(workout, item);
-        bool applied = _applied.TryGetValue(item.Id, out Recommendation? accepted);
-        Recommendation shown = accepted ?? rec;
+        bool applied = workout.AcceptedRecommendations?.ContainsKey(item.Id) == true;
 
         <div class="list-row" style="padding:.75rem 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;">
             <div>
-                <strong>@item.Name</strong>: <span class="badge @(rec.RequiresReview || rec.IsStagnating ? "warn" : "ok")">@TrainingTargetText.RecommendationText(shown, item, item.ProgressRevision.HasValue ? item.LoadUnit : State.Profile.Units)</span>
+                <strong>@item.Name</strong>
+                @if (item.IncreaseAllowed && !workout.IsDeload)
+                {
+                    <span class="badge @(!applied && (rec.RequiresReview || rec.IsStagnating) ? "warn" : "ok")">@TrainingTargetText.RecommendationText(rec, item, item.ProgressRevision.HasValue ? item.LoadUnit : State.Profile.Units)</span>
+                }
                 @if (rec.IsStagnating)
                 {
                     <span class="badge warn" style="margin-left:.3rem;">Плато</span>
                 }
-                <div class="muted" style="font-size:.85rem;">@shown.Reason</div>
+                <div class="muted" style="font-size:.85rem;">@rec.Reason</div>
             </div>
             <div>
                 @if (applied)
                 {
-                    <span class="badge ok">Принято</span>
+                    <span class="badge ok">@(rec.AppliedAutomatically ? "Применено автоматически" : "Принято вручную")</span>
                 }
                 else if (next != null && State.ActiveWorkout == null)
                 {
-                    <ActionButton Class="small primary" OnClick="() => ApplyAsync(workout.Id, item.Id, rec, next)">Принять</ActionButton>
+                    <ActionButton Class="small primary" OnClick="() => ApplyAsync(workout.Id, item.Id, next)">Принять</ActionButton>
                 }
             </div>
         </div>
@@ -148,7 +151,6 @@ else if (State.Training.Mesocycle is { } meso)
 <ChatGptAnalysisModal Visible="_showAnalysis" FocusWorkout="workout" OnClose="() => _showAnalysis = false" />
 
 @code {
-    private readonly Dictionary<Guid, Recommendation> _applied = new();
     private bool _applyError;
     private string? _feedback;
     private string _notes = "";
@@ -159,17 +161,9 @@ else if (State.Training.Mesocycle is { } meso)
         _notes = State.LastCompleted?.Notes ?? "";
     }
 
-    private async Task ApplyAsync(Guid workoutId, Guid exerciseId, Recommendation recommendation, ExerciseProgress next)
+    private async Task ApplyAsync(Guid workoutId, Guid exerciseId, ExerciseProgress next, CancellationToken ct = default)
     {
-        if (await State.ApplyRecommendationAsync(workoutId, exerciseId, next))
-        {
-            _applied[exerciseId] = recommendation;
-            _applyError = false;
-        }
-        else
-        {
-            _applyError = true;
-        }
+        _applyError = !await State.ApplyRecommendationAsync(workoutId, exerciseId, next, ct);
     }
 
     private async Task SaveNotesAsync()

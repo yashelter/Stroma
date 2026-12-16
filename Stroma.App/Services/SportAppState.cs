@@ -512,7 +512,25 @@ public sealed class SportAppState : IDisposable
                 Notes = string.IsNullOrWhiteSpace(notes) ? ActiveWorkout.Notes : notes.Trim(),
                 Version = ActiveWorkout.Version + 1
             };
-            await _repo.SaveWorkoutAsync(completed, ct);
+            TrainingLibrary? updatedTraining = null;
+            if (Profile.AutoApplyRecommendations && !completed.IsDeload)
+            {
+                (completed, updatedTraining) = ApplyAutomaticRecommendations(completed);
+            }
+            if (!await _repo.TrySaveCompletedWorkoutAsync(completed, updatedTraining, ct))
+            {
+                await ReloadAllAsync(ct);
+                if (ActiveWorkout == null)
+                {
+                    Section = "Сегодня";
+                }
+                Notify();
+                throw new InvalidOperationException("Workout or training library changed during completion.");
+            }
+            if (updatedTraining != null)
+            {
+                Training = updatedTraining with { Version = updatedTraining.Version + 1 };
+            }
 
             ResetWorkoutView();
             LastCompleted = completed;
@@ -526,6 +544,32 @@ public sealed class SportAppState : IDisposable
         {
             _workoutGate.Release();
         }
+    }
+
+    private (WorkoutDocument Workout, TrainingLibrary? Training) ApplyAutomaticRecommendations(WorkoutDocument completed)
+    {
+        Dictionary<string, ExerciseProgress> progress = new(Training.Progress);
+        Dictionary<Guid, Recommendation> accepted = new();
+        foreach (ExercisePlan plan in completed.Plan.Exercises)
+        {
+            (Recommendation recommendation, ExerciseProgress? next) = Recommend(completed, plan);
+            if (next == null || recommendation.RequiresReview)
+            {
+                continue;
+            }
+            string key = TrainingMigration.HistoryKey(completed, plan, Training.LegacyKeys);
+            progress[key] = next;
+            accepted[plan.Id] = recommendation with { AppliedAutomatically = true };
+        }
+        if (accepted.Count == 0)
+        {
+            return (completed, null);
+        }
+        return (completed with
+        {
+            AcceptedExerciseIds = accepted.Keys.ToList(),
+            AcceptedRecommendations = accepted
+        }, Training with { Progress = progress });
     }
 
     public async Task DiscardActiveWorkoutAsync(CancellationToken ct = default)
@@ -576,6 +620,10 @@ public sealed class SportAppState : IDisposable
 
     public (Recommendation Recommendation, ExerciseProgress? Next) Recommend(WorkoutDocument workout, ExercisePlan plan)
     {
+        if (workout.AcceptedRecommendations?.GetValueOrDefault(plan.Id) is Recommendation accepted)
+        {
+            return (accepted, null);
+        }
         if (workout.AcceptedExerciseIds?.Contains(plan.Id) == true)
         {
             return (new Recommendation(plan.Weight, "Принято"), null);
@@ -587,7 +635,9 @@ public sealed class SportAppState : IDisposable
             return (new Recommendation(plan.Weight, "Для этой записи сохранена прежняя цель.", Reps: plan.MinReps,
                 DurationSeconds: plan.TargetDurationSeconds, Distance: plan.TargetDistance), null);
         }
-        return TrainingProgression.Recommend(exercise, Training.ProgressFor(key), workout, plan, History, Training.LegacyKeys);
+        (Recommendation recommendation, ExerciseProgress? next) = TrainingProgression.Recommend(
+            exercise, Training.ProgressFor(key), workout, plan, History, Training.LegacyKeys);
+        return (recommendation with { Sets = recommendation.Sets ?? plan.Sets }, next);
     }
 
     public async Task<bool> ApplyRecommendationAsync(
@@ -604,18 +654,28 @@ public sealed class SportAppState : IDisposable
             History = (await _repo.GetWorkoutHistoryAsync(ct)).ToList();
             WorkoutDocument? workout = History.Find(w => w.Id == workoutId && w.CompletedAt != null);
             ExercisePlan? plan = workout?.Plan.Exercises.Find(e => e.Id == exerciseId);
-            if (workout == null || plan == null || Recommend(workout, plan).Next != expected)
+            if (workout == null || plan == null)
+            {
+                return false;
+            }
+            (Recommendation recommendation, ExerciseProgress? next) = Recommend(workout, plan);
+            if (next != expected)
             {
                 return false;
             }
             string key = TrainingMigration.HistoryKey(workout, plan, Training.LegacyKeys);
             Dictionary<string, ExerciseProgress> progress = new(Training.Progress) { [key] = expected };
+            Dictionary<Guid, Recommendation> accepted = new(workout.AcceptedRecommendations ?? [])
+            {
+                [exerciseId] = recommendation
+            };
             WorkoutDocument updated = workout with
             {
                 AcceptedExerciseIds = [.. workout.AcceptedExerciseIds ?? [], exerciseId],
+                AcceptedRecommendations = accepted,
                 Version = workout.Version + 1
             };
-            if (!await _repo.TryApplyRecommendationAsync(Training with { Progress = progress }, updated, ct))
+            if (!await _repo.TrySaveCompletedWorkoutAsync(updated, Training with { Progress = progress }, ct))
             {
                 return false;
             }

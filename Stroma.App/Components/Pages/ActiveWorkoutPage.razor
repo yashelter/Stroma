@@ -10,10 +10,10 @@
     }
     List<ExercisePlan> exercises = workout.Plan.Exercises;
     int totalPlannedSets = exercises.Where(e => workout.SkippedExerciseIds?.Contains(e.Id) != true).Sum(e => e.Sets);
-    int doneWorkingSets = workout.Sets.Count(s => !s.Warmup && workout.SkippedExerciseIds?.Contains(s.ExerciseId) != true);
-    int progressPct = Math.Min(100, (int)Math.Round(doneWorkingSets * 100.0 / Math.Max(1, totalPlannedSets)));
     int remaining = exercises.Where(e => workout.SkippedExerciseIds?.Contains(e.Id) != true)
         .Sum(e => Math.Max(0, e.Sets - workout.Sets.Count(s => !s.Warmup && s.ExerciseId == e.Id)));
+    int doneWorkingSets = totalPlannedSets - remaining;
+    int progressPct = (int)Math.Round(doneWorkingSets * 100.0 / Math.Max(1, totalPlannedSets));
 }
 
 <div class="workout">
@@ -96,7 +96,11 @@
                     <strong>✓ @saved</strong>
                     @if (preview != null)
                     {
-                        <div>@TrainingTargetText.RecommendationText(preview, previous, unit) · @preview.Reason</div>
+                        if (previous.IncreaseAllowed && !workout.IsDeload && !preview.RequiresReview)
+                        {
+                            <strong>@TrainingTargetText.RecommendationText(preview, previous, unit)</strong>
+                        }
+                        <div>@preview.Reason</div>
                     }
                 </div>
             }

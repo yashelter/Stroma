@@ -304,13 +304,13 @@ ON CONFLICT(id, version) DO UPDATE SET name = excluded.name, is_active = exclude
         return await TrySaveTrainingLibraryAsync(conn, null, library, ct);
     }
 
-    public async Task<bool> TryApplyRecommendationAsync(TrainingLibrary library, WorkoutDocument workout, CancellationToken ct = default)
+    public async Task<bool> TrySaveCompletedWorkoutAsync(WorkoutDocument workout, TrainingLibrary? updatedTraining, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct);
         await using SqliteTransaction tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
         WorkoutDocument? current = await ReadWorkoutTxAsync(conn, tx, workout.Id, ct);
-        if (current?.CompletedAt == null || current.Version + 1 != workout.Version ||
-            !await TrySaveTrainingLibraryAsync(conn, tx, library, ct))
+        if (workout.CompletedAt == null || current == null || current.Version + 1 != workout.Version ||
+            updatedTraining != null && !await TrySaveTrainingLibraryAsync(conn, tx, updatedTraining, ct))
         {
             return false;
         }

@@ -81,7 +81,8 @@ public sealed record WorkoutDocument(
     int? MesocycleNumber = null,
     int? MesocycleWeek = null,
     string? TargetRir = null,
-    List<Guid>? AcceptedExerciseIds = null
+    List<Guid>? AcceptedExerciseIds = null,
+    Dictionary<Guid, Recommendation>? AcceptedRecommendations = null
 );
 
 public sealed record Recommendation(
@@ -93,7 +94,8 @@ public sealed record Recommendation(
     int? DurationSeconds = null,
     decimal? Distance = null,
     int? WaveIndex = null,
-    bool IsStagnating = false
+    bool IsStagnating = false,
+    bool AppliedAutomatically = false
 );
 
 public sealed record ProfileInput(
@@ -124,7 +126,8 @@ public sealed record ProfileInput(
     string Theme = "system",
     string VisibleTodayMetrics = "weight,workouts,calories,protein",
     int CycleNumber = 1,
-    bool BodyMassInKg = false
+    bool BodyMassInKg = false,
+    bool AutoApplyRecommendations = true
 );
 
 public sealed record MeasurementInput(

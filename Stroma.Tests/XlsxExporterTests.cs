@@ -79,6 +79,20 @@ public sealed class XlsxExporterTests
     }
 
     [Fact]
+    public void CycleRowsShowCurrentSetsAndFullSchedule()
+    {
+        PoolExercise press = new("press", "Жим", 2, 60, RepsByStage: [10, 8], SetsByStage: [2, 4]);
+        PoolExercise curl = press with { Key = "curl", Name = "Сгибание рук", SetsByStage = null };
+        TrainingLibrary training = new([press, curl], [], new() { [press.Key] = new(Stage: 1) });
+        SportBackup backup = new(2, DateTimeOffset.UtcNow, null, [], [], [], [], [], [], training);
+        List<object?[]> rows = XlsxExporter.BuildSheets(backup).Single(s => s.Name == "Упражнения").Rows;
+        Assert.Equal("Подходы по ступеням", rows[0][^1]);
+        Assert.Equal(4, rows[1][4]);
+        Assert.Equal("2, 4", rows[1][^1]);
+        Assert.Equal("2, 2", rows[2][^1]);
+    }
+
+    [Fact]
     public void MetricRowsOmitWeightsAndRepetitionsAndTextIsSafeXml()
     {
         PoolExercise timed = new("plank", "Планка", 1, Mode: TrainingProgression.DURATION, DurationSeconds: 30);

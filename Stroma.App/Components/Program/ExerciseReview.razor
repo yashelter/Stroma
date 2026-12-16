@@ -1,0 +1,64 @@
+@using static Stroma.Core.TrainingProgression
+@inject SportAppState State
+
+@{
+    PoolExercise exercise = Form.Build();
+    ExerciseProgress progress = TrainingImport.NeedsReset(State.Training, exercise)
+        ? new ExerciseProgress() : State.Training.ProgressFor(exercise.Key);
+    ExercisePlan plan = Resolve(exercise, progress);
+    bool adapting = State.Profile.AdaptationWeek is >= 1 and <= 4;
+    bool deload = !adapting && State.Training.Mesocycle?.IsDeloadWeek == true;
+    ExercisePlan effective = adapting ? Adaptation.Apply(plan, State.Profile.AdaptationWeek)
+        : MesocycleEngine.Apply(plan, State.Training.Mesocycle);
+}
+
+<div class="wizard-target">
+    <small>На ближайшей тренировке</small>
+    <strong>@TrainingTargetText.Plan(effective)</strong>
+    <span>@(exercise.RestSeconds == 0 ? "Без таймера" : $"Отдых {exercise.RestSeconds} с")@(exercise.PerDumbbell ? " · вес одной гантели" : "")</span>
+</div>
+
+@if (adapting || deload)
+{
+    <p class="wizard-hint">@(adapting ? "Включена адаптация" : "Идёт разгрузочная неделя"). Повышение нагрузки временно приостановлено.</p>
+}
+@if (exercise.Mode == CYCLE)
+{
+    int count = exercise.RepsByStage!.Count;
+    ExercisePlan nextCycle = NextCycleTarget(exercise, progress with { Stage = count - 1 });
+    <strong>Цикл @progress.Cycle · ступень @(progress.Stage + 1) из @count</strong>
+    <div class="cycle-preview">
+        @for (int i = 0; i < count; i++)
+        {
+            ExercisePlan target = Resolve(exercise, progress with { Stage = i });
+            <div class="@(i == progress.Stage ? "selected" : "")">
+                <small>@(i + 1)</small>
+                <span>@TrainingTargetText.Weight(target.Weight, target.LoadUnit)</span>
+                <strong>@target.Sets × @target.MinReps</strong>
+            </div>
+        }
+    </div>
+    <p>Например, @plan.Sets × @plan.MinReps означает, что нужно сделать @plan.Sets подх. по @plan.MinReps повт. После последней ступени начнётся цикл @nextCycle.ExerciseCycle — <strong>@TrainingTargetText.Plan(nextCycle)</strong>.</p>
+}
+else if (exercise.Mode == DOUBLE)
+{
+    <p>Когда в каждом подходе получится по @plan.MaxReps повт., следующая цель — <strong>@TrainingTargetText.Weight(plan.Weight + exercise.Step, exercise.LoadUnit) × @plan.MinReps</strong> в каждом подходе.</p>
+}
+else if (exercise.Mode == MANUAL)
+{
+    <p>Цель сохранится до следующего ручного изменения.</p>
+}
+else
+{
+    <p>Когда выполните все подходы, цель вырастет на @(exercise.Mode == DURATION ? $"{exercise.DurationStep} с" : $"{exercise.DistanceStep:0.##} м").</p>
+}
+@if (exercise.Mode != MANUAL)
+{
+    <small class="muted">@(State.Profile.AutoApplyRecommendations
+        ? "После завершения тренировки приложение применит рекомендацию автоматически. Это можно отключить в настройках."
+        : "Автоприменение отключено. Подтвердите новую цель в итогах тренировки.")</small>
+}
+
+@code {
+    [Parameter, EditorRequired] public ExerciseSetup Form { get; set; } = default!;
+}
