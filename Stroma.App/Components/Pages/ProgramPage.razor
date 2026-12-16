@@ -9,26 +9,7 @@
 
 @if (_draft != null)
 {
-    <div class="sheet-backdrop">
-        <div class="sheet-card" role="dialog" aria-modal="true">
-            <div class="sheet-body">
-            <div class="panel">
-                <h2>@(_draft.Name.Length == 0 ? "Новый шаблон" : "Редактирование шаблона")</h2>
-                <label>Название <input @bind="_name" /></label>
-                <label>Заметка <textarea rows="2" @bind="_notes"></textarea></label>
-                <PoolPicker @bind-Keys="_keys" />
-                <div class="actions">
-                    <ActionButton Class="primary" Disabled="@(_keys.Count == 0)" OnClick="SaveAsync">Сохранить</ActionButton>
-                    <button @onclick="() => _draft = null" data-dismiss>Отмена</button>
-                </div>
-                @foreach (string error in _errors)
-                {
-                    <p role="alert">@error</p>
-                }
-            </div>
-            </div>
-        </div>
-    </div>
+    <WorkoutWizard Original="_draft" OnClose="() => _draft = null" />
 }
 
 @if (State.Training.Workouts.Count == 0 && _draft == null)
@@ -64,36 +45,9 @@
     private WorkoutTemplate? _draft;
     private Guid? _removeId;
     private bool _showImport;
-    private string _name = "";
-    private string? _notes;
-    private List<string> _keys = new();
-    private IReadOnlyList<string> _errors = Array.Empty<string>();
-
     private void Edit(WorkoutTemplate? template)
     {
         _draft = template ?? new WorkoutTemplate(Guid.NewGuid(), "", []);
-        _name = _draft.Name;
-        _notes = _draft.Notes;
-        _keys = _draft.ExerciseKeys.ToList();
-        _errors = Array.Empty<string>();
-    }
-
-    private async Task SaveAsync()
-    {
-        if (_draft == null)
-        {
-            return;
-        }
-        (TrainingLibrary? next, _errors) =
-            TrainingImport.MergeWorkouts(new[] { _draft with { Name = _name, Notes = _notes, ExerciseKeys = _keys } }, State.Training);
-        if (next != null && await State.SaveTrainingAsync(next))
-        {
-            _draft = null;
-        }
-        else if (next != null)
-        {
-            _errors = new[] { State.StatusMessage };
-        }
     }
 
     private async Task DeleteAsync(Guid id)

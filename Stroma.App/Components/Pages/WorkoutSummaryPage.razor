@@ -65,6 +65,10 @@
                 {
                     <ActionButton Class="small primary" OnClick="() => ApplyAsync(workout.Id, item.Id, next)">Принять</ActionButton>
                 }
+                @if (State.CycleTarget(workout, item) is ExerciseProgress target)
+                {
+                    <CycleStepEditor @key="item.Id" Workout="workout" Plan="item" Target="target" />
+                }
             </div>
         </div>
     }

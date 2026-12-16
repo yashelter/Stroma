@@ -1,0 +1,138 @@
+@inject SportAppState State
+
+<button class="small" @onclick="Open">Изменить шаг</button>
+@if (_expected != null)
+{
+    <div class="sheet-backdrop wizard-layer">
+        <div class="sheet-card wizard" role="dialog" aria-modal="true" aria-label="Шаг цикла">
+            <div class="wizard-head">
+                <div class="wizard-line">
+                    <strong>@Plan.Name · цикл @Plan.ExerciseCycle</strong>
+                    <button class="quiet" aria-label="Закрыть" data-dismiss @onclick="Close">×</button>
+                </div>
+                <h2>Сколько прибавить?</h2>
+            </div>
+            <div class="wizard-body">
+                <div class="wizard-target">
+                    <small>Выполнена ступень @Plan.ExerciseStage</small>
+                    <strong>@TrainingTargetText.Plan(Plan)</strong>
+                </div>
+                <div class="wizard-options">
+                    @foreach (decimal amount in PRESETS)
+                    {
+                        <button aria-pressed="@(Amount == amount ? "true" : "false")" @onclick="() => _input = amount.ToString()">+@amount</button>
+                    }
+                </div>
+                <label class="wizard-count">Свой шаг, @TrainingTargetText.Unit(Plan.LoadUnit)
+                    <input inputmode="decimal" @bind="_input" @bind:event="oninput" />
+                </label>
+                <div class="wizard-options">
+                    @foreach (CycleStepScope scope in Enum.GetValues<CycleStepScope>())
+                    {
+                        if (_expected.Stage == 0 && scope == CycleStepScope.UntilEnd)
+                        {
+                            continue;
+                        }
+                        <button aria-pressed="@(_scope == scope ? "true" : "false")" @onclick="() => _scope = scope">@Label(scope)</button>
+                    }
+                </div>
+                <small class="muted">@Hint</small>
+                @if (Valid)
+                {
+                    (PoolExercise item, ExerciseProgress progress, _) = CycleStepEdit.Preview(Exercise, _expected, Amount!.Value, _scope, Prior);
+                    int count = item.RepsByStage!.Count;
+                    <div aria-live="polite">
+                        @for (int i = progress.Stage; i < count; i++)
+                        {
+                            ExercisePlan previous = TrainingProgression.Resolve(Exercise, _expected with { Stage = i });
+                            ExercisePlan updated = TrainingProgression.Resolve(item, progress with { Stage = i });
+                            <div class="wizard-line">
+                                <span>@(i == 0 ? "Новый цикл" : $"Ступень {i + 1}") · @updated.Sets × @updated.MinReps</span>
+                                @if (previous.Weight != updated.Weight)
+                                {
+                                    <del class="muted">@previous.Weight.ToString("0.##")</del>
+                                }
+                                <strong>@TrainingTargetText.Weight(updated.Weight, updated.LoadUnit)</strong>
+                            </div>
+                        }
+                        @if (progress.Stage > 0)
+                        {
+                            ExercisePlan first = TrainingProgression.NextCycleTarget(item, progress with { Stage = count - 1 });
+                            <div class="wizard-target">
+                                <small>Начало следующего цикла</small>
+                                <strong>@TrainingTargetText.Plan(first)</strong>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p role="alert">Введите шаг до @CycleStepEdit.MAX_STEP с точностью до сотых. Для постоянного шага нужно значение больше нуля.</p>
+                }
+            </div>
+            <div class="wizard-foot">
+                @if (_failed)
+                {
+                    <p role="alert">Цель изменилась. Откройте расчёт заново.</p>
+                }
+                <div class="wizard-line">
+                    <button @onclick="Close">Отмена</button>
+                    <ActionButton Class="primary" Disabled="@(!Valid || _failed)" OnClick="() => SaveAsync()">Принять цель</ActionButton>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public WorkoutDocument Workout { get; set; } = default!;
+    [Parameter, EditorRequired] public ExercisePlan Plan { get; set; } = default!;
+    [Parameter, EditorRequired] public ExerciseProgress Target { get; set; } = default!;
+    private static readonly decimal[] PRESETS = [1.25m, 2.5m, 5m];
+    private ExerciseProgress? _expected;
+    private string _input = "";
+    private decimal? Amount => decimal.TryParse(_input.Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
+        System.Globalization.CultureInfo.InvariantCulture, out decimal amount) ? amount : null;
+    private CycleStepScope _scope;
+    private bool _failed;
+    private PoolExercise Exercise => State.Training.Exercises.Single(e => e.Key == Plan.CanonicalKey);
+    private CycleStepEdit? Prior => Workout.AcceptedRecommendations?.GetValueOrDefault(Plan.Id)?.StepEdit;
+    private bool Valid => _expected != null && Amount is decimal amount && CycleStepEdit.IsValid(amount, _scope, _expected.Stage);
+    private string Hint => _scope switch
+    {
+        CycleStepScope.Once => "Изменится одна прибавка. Затем вернётся прежний шаг.",
+        CycleStepScope.UntilEnd => "Изменятся оставшиеся ступени. Старт следующего цикла сохранится.",
+        _ => "Изменится и прибавка между стартовыми весами циклов."
+    };
+
+    private static string Label(CycleStepScope scope) => scope switch
+    {
+        CycleStepScope.Once => "Один раз",
+        CycleStepScope.UntilEnd => "До конца цикла",
+        _ => "Всегда"
+    };
+
+    private void Open()
+    {
+        _failed = false;
+        _expected = Target;
+        _scope = Prior?.Scope ?? (Target.Stage == 0 ? CycleStepScope.Once : CycleStepScope.UntilEnd);
+        decimal amount = Target.Stage == 0 ? Prior?.Step ?? Exercise.Step :
+            TrainingProgression.Resolve(Exercise, Target).Weight - Plan.Weight;
+        _input = amount.ToString();
+    }
+
+    private void Close() => _expected = null;
+
+    private async Task SaveAsync(CancellationToken ct = default)
+    {
+        if (Valid)
+        {
+            _failed = !await State.ChangeCycleStepAsync(Workout.Id, Plan.Id, _expected!, Amount!.Value, _scope, ct);
+            if (!_failed)
+            {
+                Close();
+            }
+        }
+    }
+}

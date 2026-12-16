@@ -32,8 +32,11 @@ public sealed record ExercisePlan(
     int? ProgressRevision = null,
     int? ExerciseCycle = null,
     int? ExerciseStage = null,
-    string? Muscles = null
+    string? Muscles = null,
+    bool SessionOnly = false
 );
+
+public sealed record SessionTarget(decimal Weight, int Sets, int Reps);
 
 public sealed record WorkoutPlan(Guid Id, string Name, List<ExercisePlan> Exercises, string? Notes = null, int EstimatedMinutes = 55);
 
@@ -95,7 +98,8 @@ public sealed record Recommendation(
     decimal? Distance = null,
     int? WaveIndex = null,
     bool IsStagnating = false,
-    bool AppliedAutomatically = false
+    bool AppliedAutomatically = false,
+    CycleStepEdit? StepEdit = null
 );
 
 public sealed record ProfileInput(

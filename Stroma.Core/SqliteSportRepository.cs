@@ -671,6 +671,8 @@ ON CONFLICT(name) DO UPDATE SET is_custom = excluded.is_custom, is_favorite = ex
         {
             if (!exercises.TryGetValue(key, out PoolExercise? exercise) || progress == null || progress.Stage < 0 ||
                 progress.Stage >= (exercise.RepsByStage?.Count is > 0 ? exercise.RepsByStage.Count : 1) ||
+                progress.CycleWeights is { } weights && (exercise.Mode != TrainingProgression.CYCLE ||
+                    weights.Count != exercise.RepsByStage?.Count || weights.Any(w => w < 0)) ||
                 progress.WorkingWeight is < 0 || progress.CycleStart is < 0 || progress.Cycle < 1 || progress.Revision < 0)
             {
                 throw new InvalidDataException("Invalid exercise progression in backup.");

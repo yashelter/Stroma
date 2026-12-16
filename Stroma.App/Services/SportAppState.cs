@@ -41,6 +41,7 @@ public sealed class SportAppState : IDisposable
     public List<string> TodayDraftKeys { get; set; } = new();
     public string TodayDraftName { get; set; } = DEFAULT_WORKOUT_NAME;
     public Guid? TodayDraftTemplateId { get; set; }
+    public Dictionary<string, SessionTarget> TodayTargets { get; set; } = new();
 
     private readonly Dictionary<Guid, SetDraft> _drafts = new();
 
@@ -100,6 +101,7 @@ public sealed class SportAppState : IDisposable
         TodayDraftKeys = new List<string>();
         TodayDraftName = DEFAULT_WORKOUT_NAME;
         TodayDraftTemplateId = null;
+        TodayTargets.Clear();
     }
 
     public List<WorkoutDocument> History { get; private set; } = new();
@@ -231,12 +233,28 @@ public sealed class SportAppState : IDisposable
             return false;
         }
         TodayDraftKeys.Remove(key);
+        TodayTargets.Remove(key);
         if (!Training.Workouts.Any(w => w.Id == TodayDraftTemplateId))
         {
             TodayDraftTemplateId = null;
         }
         return true;
     }
+
+    public ExercisePlan PreviewTarget(PoolExercise exercise)
+    {
+        ExercisePlan plan = TrainingProgression.Resolve(exercise, Training.ProgressFor(exercise.Key));
+        return Profile.AdaptationWeek is >= 1 and <= 4
+            ? Adaptation.Apply(plan, Profile.AdaptationWeek)
+            : MesocycleEngine.Apply(plan, Training.Mesocycle);
+    }
+
+    public static ExercisePlan WithTarget(ExercisePlan plan, SessionTarget? target) =>
+        target == null ? plan : plan with
+        {
+            Weight = target.Weight, Sets = target.Sets, MinReps = target.Reps, MaxReps = target.Reps,
+            SessionOnly = true, IncreaseAllowed = false, ExerciseCycle = null, ExerciseStage = null
+        };
 
     public async Task<string?> StartWorkoutAsync(
         string name, IReadOnlyList<string> keys, WorkoutTemplate? template = null, CancellationToken ct = default)
@@ -266,18 +284,22 @@ public sealed class SportAppState : IDisposable
                 {
                     return $"Укажите стартовый вес упражнения «{exercise.Name}» в разделе «Упражнения».";
                 }
-                exercises.Add(TrainingProgression.Resolve(exercise, Training.ProgressFor(key)));
+                ExercisePlan target = PreviewTarget(exercise);
+                SessionTarget? change = TodayTargets.GetValueOrDefault(key);
+                if (change != null && (change.Weight < 0 || change.Sets < 1 || change.Reps < 1 ||
+                    exercise.Mode is TrainingProgression.DISTANCE or TrainingProgression.DURATION))
+                {
+                    return $"Проверьте разовую цель для «{exercise.Name}».";
+                }
+                exercises.Add(WithTarget(target, change));
             }
             bool adapting = Profile.AdaptationWeek is >= 1 and <= 4;
             MesocycleState? meso = adapting ? null : Training.Mesocycle;
-            WorkoutPlan rawPlan = new(
+            WorkoutPlan plan = new(
                 template?.Id ?? Guid.NewGuid(),
                 string.IsNullOrWhiteSpace(name) ? DEFAULT_WORKOUT_NAME : name.Trim(),
                 exercises,
                 template?.Notes);
-            WorkoutPlan plan = adapting
-                ? Adaptation.Apply(rawPlan, Profile.AdaptationWeek)
-                : MesocycleEngine.Apply(rawPlan, meso);
             WorkoutDocument workout = new(
                 Guid.NewGuid(),
                 Guid.Empty,
@@ -640,8 +662,41 @@ public sealed class SportAppState : IDisposable
         return (recommendation with { Sets = recommendation.Sets ?? plan.Sets }, next);
     }
 
-    public async Task<bool> ApplyRecommendationAsync(
-        Guid workoutId, Guid exerciseId, ExerciseProgress expected, CancellationToken ct = default)
+    public ExerciseProgress? CycleTarget(WorkoutDocument workout, ExercisePlan plan)
+    {
+        if (ActiveWorkout != null || workout.IsDeload || !plan.IncreaseAllowed || plan.SessionOnly ||
+            plan.ProgressionMode != TrainingProgression.CYCLE || plan.CanonicalKey is not string key ||
+            Training.Exercises.Find(e => e.Key == key) is not { Mode: TrainingProgression.CYCLE } exercise ||
+            plan.ExerciseStage is not int stage || !plan.ProgressRevision.HasValue)
+        {
+            return null;
+        }
+        (Recommendation rec, ExerciseProgress? pending) = Recommend(workout, plan);
+        bool applied = workout.AcceptedRecommendations?.ContainsKey(plan.Id) == true;
+        ExerciseProgress? target = applied ? Training.ProgressFor(key) : pending;
+        bool rollover = stage == exercise.RepsByStage!.Count;
+        if (rec.RequiresReview || target == null || target.Stage != (rollover ? 0 : stage) ||
+            target.Cycle != plan.ExerciseCycle + (rollover ? 1 : 0) || rollover && target.CycleStart == null ||
+            target.Revision != (rec.StepEdit?.Revision ?? plan.ProgressRevision + 1) ||
+            TrainingProgression.Resolve(exercise, target).Weight != rec.Weight ||
+            History.Any(w => w.CompletedAt > workout.CompletedAt && w.Plan.Exercises.Any(p => p.CanonicalKey == key &&
+                !p.SessionOnly && w.Sets.Any(set => set.ExerciseId == p.Id && !set.Warmup))))
+        {
+            return null;
+        }
+        return target;
+    }
+
+    public Task<bool> ApplyRecommendationAsync(
+        Guid workoutId, Guid exerciseId, ExerciseProgress expected, CancellationToken ct = default) =>
+        SaveRecommendationAsync(workoutId, exerciseId, expected, null, CycleStepScope.Once, ct);
+
+    public Task<bool> ChangeCycleStepAsync(Guid workoutId, Guid exerciseId, ExerciseProgress expected,
+        decimal step, CycleStepScope scope, CancellationToken ct = default) =>
+        SaveRecommendationAsync(workoutId, exerciseId, expected, step, scope, ct);
+
+    private async Task<bool> SaveRecommendationAsync(Guid workoutId, Guid exerciseId, ExerciseProgress expected,
+        decimal? step, CycleStepScope scope, CancellationToken ct)
     {
         await _workoutGate.WaitAsync(ct);
         try
@@ -659,23 +714,49 @@ public sealed class SportAppState : IDisposable
                 return false;
             }
             (Recommendation recommendation, ExerciseProgress? next) = Recommend(workout, plan);
-            if (next != expected)
+            if (step.HasValue)
+            {
+                next = CycleTarget(workout, plan);
+            }
+            if (next == null || (next with { CycleWeights = expected.CycleWeights }) != expected ||
+                !(next.CycleWeights ?? []).SequenceEqual(expected.CycleWeights ?? []))
             {
                 return false;
             }
             string key = TrainingMigration.HistoryKey(workout, plan, Training.LegacyKeys);
-            Dictionary<string, ExerciseProgress> progress = new(Training.Progress) { [key] = expected };
+            List<PoolExercise> exercises = Training.Exercises;
+            if (step is decimal increment)
+            {
+                if (!CycleStepEdit.IsValid(increment, scope, next.Stage))
+                {
+                    return false;
+                }
+                PoolExercise exercise = exercises.Single(e => e.Key == key);
+                next = next with { Revision = Training.ProgressFor(key).Revision + 1 };
+                (PoolExercise updatedExercise, ExerciseProgress adjusted, CycleStepEdit edit) =
+                    CycleStepEdit.Preview(exercise, next, increment, scope, recommendation.StepEdit);
+                next = adjusted;
+                exercises = exercises.Select(e => e.Key == key ? updatedExercise : e).ToList();
+                recommendation = recommendation with
+                {
+                    Weight = TrainingProgression.Resolve(updatedExercise, adjusted).Weight,
+                    Reason = "Шаг изменён вручную.",
+                    AppliedAutomatically = false,
+                    StepEdit = edit
+                };
+            }
+            Dictionary<string, ExerciseProgress> progress = new(Training.Progress) { [key] = next };
             Dictionary<Guid, Recommendation> accepted = new(workout.AcceptedRecommendations ?? [])
             {
                 [exerciseId] = recommendation
             };
             WorkoutDocument updated = workout with
             {
-                AcceptedExerciseIds = [.. workout.AcceptedExerciseIds ?? [], exerciseId],
+                AcceptedExerciseIds = (workout.AcceptedExerciseIds ?? []).Append(exerciseId).Distinct().ToList(),
                 AcceptedRecommendations = accepted,
                 Version = workout.Version + 1
             };
-            if (!await _repo.TrySaveCompletedWorkoutAsync(updated, Training with { Progress = progress }, ct))
+            if (!await _repo.TrySaveCompletedWorkoutAsync(updated, Training with { Progress = progress, Exercises = exercises }, ct))
             {
                 return false;
             }

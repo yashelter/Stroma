@@ -1,0 +1,376 @@
+@inject SportAppState State
+
+<div class="sheet-backdrop wizard-layer">
+    <section class="sheet-card wizard" role="dialog" aria-modal="true" aria-labelledby="workout-heading">
+        <div class="wizard-head">
+            <div class="wizard-line">
+                <span class="eyebrow">@(Editing ? "Шаблон" : "Тренировка") · @((int)_page + 1) из @Titles.Length</span>
+                <button class="quiet" aria-label="Закрыть" data-dismiss @onclick="OnClose">×</button>
+            </div>
+            <div class="wizard-steps" aria-hidden="true">
+                @for (int i = 0; i < Titles.Length; i++)
+                {
+                    <span class="@(i <= (int)_page ? "filled" : "")"></span>
+                }
+            </div>
+            <h2 id="workout-heading">@(_change?.Name ?? Titles[(int)_page])</h2>
+        </div>
+        <div class="wizard-body" @key="(_page, _change?.Key)">
+            @if (_change != null)
+            {
+                <p class="wizard-hint">Только для этой тренировки. Прогресс упражнения и цели шаблона сохранятся.</p>
+                <label>Вес, @TrainingTargetText.Unit(_change.LoadUnit)@(_change.PerDumbbell ? " за одну гантель" : "")
+                    <input type="number" step="any" min="0" inputmode="decimal" @bind="_weight" />
+                </label>
+                <div class="wizard-pair">
+                    <label>Подходы <input type="number" min="1" inputmode="numeric" @bind="_sets" /></label>
+                    <label>Повторы <input type="number" min="1" inputmode="numeric" @bind="_reps" /></label>
+                </div>
+                <button @onclick="ResetTarget">Вернуть цель из упражнения</button>
+            }
+            else if (_page == Page.Focus)
+            {
+                <small class="muted">Предложим упражнения из вашей библиотеки. Состав можно поменять.</small>
+                @foreach (string focus in Focuses)
+                {
+                    List<string> keys = Suggested(focus);
+                    <button class="mode-choice @(_focus == focus ? "selected" : "")" @onclick="() => Select(focus, keys)">
+                        <strong>@focus</strong>
+                        @if (_focus == focus)
+                        {
+                            <small>✓</small>
+                        }
+                        <span>@(focus == CUSTOM ? "Начать с пустого списка" : keys.Count == 0 ? "Нет совпадений. Добавьте упражнения на следующем шаге." : string.Join(" · ", keys.Select(k => Find(k).Name)))</span>
+                    </button>
+                }
+            }
+            else if (_page == Page.Pick)
+            {
+                <input type="search" aria-label="Найти упражнение" placeholder="Поиск по названию или мышцам" @bind="_search" @bind:event="oninput" />
+                <div class="wizard-options">
+                    @foreach (string filter in Filters)
+                    {
+                        <button aria-pressed="@Pressed(_filter == filter)" @onclick="() => _filter = filter">@filter</button>
+                    }
+                </div>
+                <button @onclick="() => OpenExercise(null)">＋ Создать упражнение</button>
+                @foreach (PoolExercise item in Candidates)
+                {
+                    bool picked = _keys.Contains(item.Key);
+                    <button @key="item.Key" class="mode-choice @(picked ? "selected" : "")" aria-pressed="@Pressed(picked)" @onclick="() => Toggle(item.Key)">
+                        <strong>@item.Name</strong><b>@(picked ? "✓" : "＋")</b>
+                        <span>@TargetText(item)</span>
+                    </button>
+                }
+                @if (!Candidates.Any())
+                {
+                    <small class="muted">Здесь пока пусто. Попробуйте «Все» или создайте упражнение.</small>
+                }
+            }
+            else
+            {
+                @if (_page == Page.Order)
+                {
+                    <small class="muted">Стрелки меняют порядок. @(CanPlanToday ? "Нажмите на силовое упражнение, чтобы задать разовую цель." : "Шаблон использует актуальные цели упражнений.")</small>
+                }
+                else
+                {
+                    <label>Название <input @bind="_name" @bind:event="oninput" /></label>
+                    @if (CanPlanToday)
+                    {
+                        <div class="wizard-options">
+                            @foreach (string destination in Destinations)
+                            {
+                                <button aria-pressed="@Pressed(_destination == destination)" @onclick="() => _destination = destination">@destination</button>
+                            }
+                        </div>
+                    }
+                    @if (_destination != TODAY)
+                    {
+                        <details><summary>Заметка к шаблону</summary><textarea rows="2" @bind="_notes"></textarea></details>
+                        <small class="muted">Шаблон хранит состав и порядок. При запуске он возьмёт актуальные цели упражнений.</small>
+                    }
+                    @if (_changes.Count > 0 && _destination == TEMPLATE)
+                    {
+                        <p class="wizard-hint">Разовые цели не войдут в шаблон. Чтобы использовать их сегодня, выберите «В оба».</p>
+                    }
+                }
+                @for (int i = 0; i < _keys.Count; i++)
+                {
+                    int index = i;
+                    PoolExercise item = Find(_keys[index]);
+                    bool missing = SportAppState.NeedsStartingWeight(item);
+                    <div class="workout-order" @key="item.Key">
+                        @if (missing || (CanPlanToday && _page == Page.Order && item.Mode is not (TrainingProgression.DISTANCE or TrainingProgression.DURATION)))
+                        {
+                            <button class="order-title" @onclick="() => Edit(item)"><strong>@item.Name</strong><small>@TargetText(item)</small></button>
+                        }
+                        else
+                        {
+                            <span class="order-title"><strong>@item.Name</strong><small>@TargetText(item)</small></span>
+                        }
+                        @if (_page == Page.Order)
+                        {
+                            <button disabled="@(index == 0)" aria-label="Выше · @item.Name" @onclick="() => Move(index, -1)">↑</button>
+                            <button disabled="@(index == _keys.Count - 1)" aria-label="Ниже · @item.Name" @onclick="() => Move(index, 1)">↓</button>
+                        }
+                    </div>
+                }
+            }
+        </div>
+        <div class="wizard-foot">
+            @if (_error != null)
+            {
+                <p role="alert">@_error</p>
+            }
+            <div class="wizard-line">
+                @if (_page != Page.Focus)
+                {
+                    <button @onclick="Back">@(_change != null ? "Отмена" : "Назад")</button>
+                }
+                @if (_page == Page.Review)
+                {
+                    <ActionButton Class="primary" OnClick="() => SaveAsync(CancellationToken.None)">@(_destination == TEMPLATE ? "Сохранить шаблон" : "Добавить на сегодня")</ActionButton>
+                }
+                else
+                {
+                    <button class="primary" disabled="@(_page == Page.Pick && _keys.Count == 0)" @onclick="Next">@(_change != null ? "Готово" : _page == Page.Pick ? $"Далее · выбрано {_keys.Count}" : "Далее")</button>
+                }
+            </div>
+        </div>
+    </section>
+</div>
+@if (_exerciseOpen)
+{
+    <ExerciseWizard Original="_original" OnCancel="() => _exerciseOpen = false" OnSaved="ExerciseSaved" />
+}
+
+@code {
+    [Parameter] public bool Today { get; set; }
+    [Parameter] public WorkoutTemplate? Original { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private enum Page { Focus, Pick, Order, Review }
+    private const string ALL = "Все", UPPER = "Верх", LOWER = "Низ", PICKED = "Мои";
+    private const string FULL = "Всё тело", CUSTOM = "Собрать самому";
+    private const string TODAY = "Сегодня", TEMPLATE = "В шаблоны", BOTH = "В оба";
+    private const int PRESET_SIZE = 4;
+    private static readonly string[] Titles = ["Что тренируем?", "Какие упражнения добавить?", "В каком порядке?", "Проверьте тренировку"];
+    private static readonly string[] Focuses = [FULL, UPPER, LOWER, CUSTOM];
+    private static readonly string[] Filters = [ALL, PICKED, UPPER, LOWER];
+    private static readonly string[] Destinations = [TODAY, TEMPLATE, BOTH];
+    private static readonly string[] LowerMuscles = ["ног", "бедр", "ягодиц", "квадрицеп", "икр", "голен"];
+    private static readonly string[] UpperMuscles = ["груд", "спин", "плеч", "дельт", "трицеп", "бицеп", "предплеч", "широчайш"];
+    private Page _page;
+    private string _name = "", _focus = "", _search = "", _filter = ALL, _destination = TODAY;
+    private string? _notes, _error;
+    private List<string> _keys = new();
+    private Dictionary<string, SessionTarget> _changes = new();
+    private PoolExercise? _original, _change;
+    private bool _exerciseOpen;
+    private decimal? _weight;
+    private int? _sets, _reps;
+    private bool Editing => Original?.ExerciseKeys.Count > 0;
+    private bool CanPlanToday => !Editing && State.ActiveWorkout == null;
+    private PoolExercise Find(string key) => State.Training.Exercises.First(e => e.Key == key);
+    private static string Pressed(bool value) => value ? "true" : "false";
+
+    protected override void OnInitialized()
+    {
+        _destination = Today ? TODAY : TEMPLATE;
+        if (Today || Editing)
+        {
+            _keys = (Today ? State.TodayDraftKeys : Original!.ExerciseKeys).Where(k => State.Training.Exercises.Any(e => e.Key == k)).ToList();
+            _name = Today ? State.TodayDraftName : Original!.Name;
+            _notes = Today ? State.Training.Workouts.Find(w => w.Id == State.TodayDraftTemplateId)?.Notes : Original!.Notes;
+            if (Today)
+            {
+                _changes = State.TodayTargets.Where(pair => _keys.Contains(pair.Key)).ToDictionary();
+            }
+        }
+        if (_keys.Count > 0)
+        {
+            _page = Page.Pick;
+            _filter = PICKED;
+        }
+        else
+        {
+            Select(FULL, Suggested(FULL));
+        }
+    }
+
+    private string Muscles(PoolExercise item) => item.Muscles ?? ExerciseCatalog.Find(item.Name, State.CustomExercises, item.Key).Muscles;
+
+    private string Group(PoolExercise item)
+    {
+        string muscles = Muscles(item).ToLowerInvariant();
+        return LowerMuscles.Any(muscles.Contains) ? LOWER : UpperMuscles.Any(muscles.Contains) ? UPPER : ALL;
+    }
+
+    private IEnumerable<PoolExercise> Candidates => State.Training.Exercises.Where(e =>
+        (_filter == ALL || (_filter == PICKED ? _keys.Contains(e.Key) : Group(e) == _filter)) &&
+        (e.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) || Muscles(e).Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    private List<string> Suggested(string focus)
+    {
+        if (focus == CUSTOM)
+        {
+            return new();
+        }
+        IEnumerable<PoolExercise> pool = State.Training.Exercises;
+        if (focus == FULL)
+        {
+            pool = pool.GroupBy(Group).SelectMany(group => group.Take(1)).Concat(pool);
+        }
+        else
+        {
+            pool = pool.Where(e => Group(e) == focus);
+        }
+        return pool.DistinctBy(Muscles).Concat(pool).DistinctBy(e => e.Key).Take(PRESET_SIZE).Select(e => e.Key).ToList();
+    }
+
+    private void Select(string focus, List<string> keys)
+    {
+        _focus = focus;
+        _name = focus == CUSTOM ? "Моя тренировка" : focus;
+        _keys = keys;
+        _changes.Clear();
+        _filter = keys.Count == 0 ? ALL : PICKED;
+        _search = "";
+    }
+
+    private void Toggle(string key)
+    {
+        if (!_keys.Remove(key))
+        {
+            _keys.Add(key);
+        }
+        else
+        {
+            _changes.Remove(key);
+        }
+    }
+
+    private void Move(int i, int offset) => (_keys[i], _keys[i + offset]) = (_keys[i + offset], _keys[i]);
+
+    private void OpenExercise(PoolExercise? item)
+    {
+        _original = item;
+        _exerciseOpen = true;
+    }
+
+    private void ExerciseSaved(PoolExercise item)
+    {
+        _exerciseOpen = false;
+        if (!_keys.Contains(item.Key))
+        {
+            _keys.Add(item.Key);
+        }
+        _filter = PICKED;
+        _search = "";
+        _error = null;
+    }
+
+    private ExercisePlan Target(PoolExercise item) => SportAppState.WithTarget(State.PreviewTarget(item),
+        _page == Page.Review && _destination == TEMPLATE ? null : _changes.GetValueOrDefault(item.Key));
+
+    private string TargetText(PoolExercise item)
+    {
+        if (SportAppState.NeedsStartingWeight(item))
+        {
+            return "Задать стартовый вес";
+        }
+        ExercisePlan plan = Target(item);
+        return TrainingTargetText.Plan(plan) + (plan.SessionOnly ? " · разово" : "");
+    }
+
+    private void Edit(PoolExercise item)
+    {
+        if (SportAppState.NeedsStartingWeight(item))
+        {
+            OpenExercise(item);
+            return;
+        }
+        _change = item;
+        ExercisePlan plan = Target(item);
+        _weight = plan.Weight;
+        _sets = plan.Sets;
+        _reps = plan.MinReps;
+    }
+
+    private void ResetTarget()
+    {
+        _changes.Remove(_change!.Key);
+        Back();
+    }
+
+    private void Back()
+    {
+        _error = null;
+        if (_change != null)
+        {
+            _change = null;
+            return;
+        }
+        _page--;
+    }
+
+    private void Next()
+    {
+        _error = null;
+        if (_change != null)
+        {
+            if (_weight is null or < 0 || _sets is null or < 1 || _reps is null or < 1)
+            {
+                _error = "Проверьте вес, подходы и повторы.";
+                return;
+            }
+            ExercisePlan original = State.PreviewTarget(_change);
+            if ((_weight, _sets, _reps) == (original.Weight, original.Sets, original.MinReps))
+            {
+                _changes.Remove(_change.Key);
+            }
+            else
+            {
+                _changes[_change.Key] = new SessionTarget(_weight.Value, _sets.Value, _reps.Value);
+            }
+            _change = null;
+            return;
+        }
+        _page++;
+    }
+
+    private async Task SaveAsync(CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_name))
+        {
+            _error = "Введите название тренировки.";
+            return;
+        }
+        if (_destination != TEMPLATE && _keys.Any(k => SportAppState.NeedsStartingWeight(Find(k))))
+        {
+            _error = "Нажмите на упражнение без стартового веса и задайте его.";
+            return;
+        }
+        WorkoutTemplate template = new(Original?.Id ?? Guid.NewGuid(), _name.Trim(), _keys.ToList(), _notes);
+        if (_destination != TODAY)
+        {
+            (TrainingLibrary? next, IReadOnlyList<string> errors) = TrainingImport.MergeWorkouts(new[] { template }, State.Training);
+            if (next == null || !await State.SaveTrainingAsync(next, ct))
+            {
+                _error = errors.FirstOrDefault() ?? State.StatusMessage;
+                return;
+            }
+        }
+        if (_destination != TEMPLATE)
+        {
+            State.TodayDraftName = template.Name;
+            State.TodayDraftKeys = _keys;
+            State.TodayDraftTemplateId = _destination == BOTH ? template.Id : Today && _focus == "" ? State.TodayDraftTemplateId : null;
+            State.TodayTargets = _changes;
+            State.Section = TODAY;
+            State.Notify();
+        }
+        await OnClose.InvokeAsync();
+    }
+}

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -9,6 +10,8 @@ public sealed record AvailableUpdate(string Tag, Version Version, string HtmlUrl
 
 public static class UpdateChecker
 {
+    private const string RESET_HEADER = "X-RateLimit-Reset";
+    private const int DEFAULT_BACKOFF_MINUTES = 5;
     public const int ReleasesToInspect = 10;
 
     public static string ReleasesUrl(string repository) =>
@@ -70,11 +73,36 @@ public static class UpdateChecker
         string currentVersion,
         CancellationToken ct = default)
     {
+        using HttpResponseMessage manifest = await http.GetAsync(
+            $"https://github.com/{repository}/releases/latest/download/stroma-update.json", ct).ConfigureAwait(false);
+        if (manifest.StatusCode != HttpStatusCode.NotFound)
+        {
+            return await ReadUpdateAsync(manifest, currentVersion, ct).ConfigureAwait(false);
+        }
+
         using HttpRequestMessage request = new(HttpMethod.Get, ReleasesUrl(repository));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Stroma-Updater", "1.0"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
 
         using HttpResponseMessage response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        return await ReadUpdateAsync(response, currentVersion, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<AvailableUpdate?> ReadUpdateAsync(HttpResponseMessage response, string currentVersion, CancellationToken ct)
+    {
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            RetryConditionHeaderValue? retry = response.Headers.RetryAfter;
+            DateTimeOffset until = retry?.Date ?? now.Add(retry?.Delta ?? TimeSpan.Zero);
+            if (response.Headers.TryGetValues(RESET_HEADER, out IEnumerable<string>? values) &&
+                long.TryParse(values.FirstOrDefault(), out long reset) && reset > until.ToUnixTimeSeconds() &&
+                reset <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+            {
+                until = DateTimeOffset.FromUnixTimeSeconds(reset);
+            }
+            throw new UpdateLimitException(until > now ? until : now.AddMinutes(DEFAULT_BACKOFF_MINUTES));
+        }
         response.EnsureSuccessStatusCode();
         string json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         return FindUpdate(json, currentVersion);

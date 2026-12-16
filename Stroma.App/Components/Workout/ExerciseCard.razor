@@ -27,9 +27,13 @@
         {
             <span class="badge warn">Разгрузка</span>
         }
-        else if (!Exercise.IncreaseAllowed)
+        else if (!Exercise.IncreaseAllowed && !Exercise.SessionOnly)
         {
             <span class="badge">Адаптация</span>
+        }
+        @if (Exercise.SessionOnly)
+        {
+            <span class="badge">Разовая цель</span>
         }
         @if (isSkipped)
         {

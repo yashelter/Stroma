@@ -11,9 +11,7 @@ public sealed class ExerciseSetupTests
         ExerciseSetup form = new(null, "kg") { Name = "Жим", StartWeight = 60 };
         Assert.Null(form.LoadError());
         Assert.Null(form.Build().SetsByStage);
-        form.ToggleSets();
-        form.Stages[2].Sets = 4;
-        form.Stages[3].Sets = 4;
+        form.SelectSets(true);
         PoolExercise exercise = form.Build();
         Assert.Equal([3, 3, 4, 4], exercise.SetsByStage);
         Assert.Equal([12, 10, 8, 6], exercise.RepsByStage);
@@ -45,7 +43,7 @@ public sealed class ExerciseSetupTests
         form.AddStage();
         Assert.Equal(6, form.Stages[1].Reps);
         Assert.Null(form.StagesError());
-        form.ToggleSets();
+        form.SelectSets(false);
         Assert.Null(form.Build().SetsByStage);
     }
 
@@ -67,7 +65,7 @@ public sealed class ExerciseSetupTests
     public void ModeSwitchClearsCycleFieldsAndValidatesOnlyVisibleInputs()
     {
         ExerciseSetup form = new(null, "kg") { Name = "Тест", StartWeight = 50 };
-        form.ToggleSets();
+        form.SelectSets(true);
         form.Stages[0].Sets = 0;
         Assert.NotNull(form.StagesError());
         form.Mode = TrainingProgression.DURATION;

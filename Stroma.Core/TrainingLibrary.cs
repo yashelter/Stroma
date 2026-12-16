@@ -33,7 +33,8 @@ public sealed record ExerciseProgress(
     decimal? CycleStart = null,
     int? DurationSeconds = null,
     decimal? Distance = null,
-    decimal? WorkingWeight = null);
+    decimal? WorkingWeight = null,
+    List<decimal>? CycleWeights = null);
 
 public sealed record MesocycleState(
     int Number = 1,

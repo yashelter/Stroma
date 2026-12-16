@@ -103,3 +103,7 @@ jobs:
           TARGET="publish/android/Stroma-${TAG}-android.apk"
           cp "$APK" "$TARGET"
           gh release upload "$TAG" "$TARGET" --clobber --repo "${{ github.repository }}"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+            --jq '[{tag_name, html_url, body, draft, prerelease, assets: [.assets[] | select(.name | endswith(".apk")) | {name, browser_download_url, size}]}]' > stroma-update.json
+          jq -e '.[0].assets | length > 0' stroma-update.json
+          gh release upload "$TAG" stroma-update.json --clobber --repo "$GITHUB_REPOSITORY"

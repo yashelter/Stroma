@@ -15,6 +15,54 @@ public sealed class UpdateCheckerTests
     private static string Json(params string[] releases) => "[" + string.Join(",", releases) + "]";
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UsesApiOnlyForReleasesWithoutManifest(bool available)
+    {
+        using ReleaseHandler handler = new(available ? 200 : 404, 200);
+        using HttpClient client = new(handler);
+        AvailableUpdate? update = await UpdateChecker.CheckAsync(client, "x/y", "1.0");
+        Assert.Equal("v1.8.0", update?.Tag);
+        Assert.Equal("https://github.com/x/y/releases/latest/download/stroma-update.json", handler.Urls[0]);
+        Assert.Equal(available ? 1 : 2, handler.Urls.Count);
+        if (!available)
+        {
+            Assert.Equal(UpdateChecker.ReleasesUrl("x/y"), handler.Urls[1]);
+        }
+    }
+
+    [Theory]
+    [InlineData(404, 403)]
+    [InlineData(429, 200)]
+    public async Task ThrottlingReportsRetryTimeWithoutAnotherRequest(int manifestStatus, int apiStatus)
+    {
+        using ReleaseHandler handler = new(manifestStatus, apiStatus);
+        using HttpClient client = new(handler);
+        UpdateLimitException error = await Assert.ThrowsAsync<UpdateLimitException>(() =>
+            UpdateChecker.CheckAsync(client, "x/y", "1.0"));
+        Assert.Equal(handler.Reset, error.RetryAt.ToUnixTimeSeconds());
+        Assert.Equal(manifestStatus == 404 ? 2 : 1, handler.Urls.Count);
+    }
+
+    private sealed class ReleaseHandler(int manifestStatus, int apiStatus) : HttpMessageHandler
+    {
+        public List<string> Urls { get; } = new();
+        public long Reset { get; } = DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeSeconds();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Urls.Add(request.RequestUri!.AbsoluteUri);
+            int status = Urls.Count == 1 ? manifestStatus : apiStatus;
+            HttpResponseMessage response = new((System.Net.HttpStatusCode)status)
+            {
+                Content = new StringContent(Json(Release("v1.8.0")))
+            };
+            response.Headers.Add("X-RateLimit-Reset", Reset.ToString());
+            return Task.FromResult(response);
+        }
+    }
+
+    [Theory]
     [InlineData("v1.2.3", 1, 2, 3)]
     [InlineData("V2.0", 2, 0, 0)]
     [InlineData("1.4.0-beta.1", 1, 4, 0)]

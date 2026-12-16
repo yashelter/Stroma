@@ -6,6 +6,9 @@ public sealed class AppUpdateService
 {
     public const string Repository = "yashelter/Stroma";
     private const string SkippedTagPref = "stroma_update_skipped_tag";
+    private const string RETRY_AT = "stroma_update_retry";
+    private const string AUTO_CHECK_AT = "stroma_update_auto";
+    private const int CHECK_INTERVAL_HOURS = 4;
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
     private readonly IApkInstaller _installer;
@@ -24,28 +27,51 @@ public sealed class AppUpdateService
 
     public event Action? Changed;
 
-    /// <summary>Checks the latest 10 GitHub releases. Manual checks ignore a previously dismissed version.</summary>
-    public async Task CheckAsync(bool manual = false)
+    public async Task CheckAsync(bool manual = false, CancellationToken ct = default)
     {
         if (IsChecking || IsBusy) { return; }
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset retry = DateTimeOffset.FromUnixTimeSeconds(Preferences.Default.Get(RETRY_AT, 0L));
+        if (retry > now)
+        {
+            if (manual)
+            {
+                Status = RetryMessage(retry);
+                Changed?.Invoke();
+            }
+            return;
+        }
+        if (!manual && Preferences.Default.Get(AUTO_CHECK_AT, 0L) > now.ToUnixTimeSeconds())
+        {
+            return;
+        }
         IsChecking = true;
         if (manual) { Status = "Проверяем обновления..."; }
         Changed?.Invoke();
 
         try
         {
-            using CancellationTokenSource cts = new(TimeSpan.FromSeconds(20));
+            using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(20));
             AvailableUpdate? update = await UpdateChecker.CheckAsync(Http, Repository, CurrentVersion, cts.Token);
-
             if (update != null && !manual && Preferences.Default.Get(SkippedTagPref, "") == update.Tag)
             {
                 update = null;
             }
 
+            Preferences.Default.Set(AUTO_CHECK_AT, update == null ? now.AddHours(CHECK_INTERVAL_HOURS).ToUnixTimeSeconds() : 0L);
             Available = update;
             if (manual)
             {
                 Status = update == null ? $"Установлена актуальная версия ({CurrentVersion})." : $"Доступна версия {update.Tag}.";
+            }
+        }
+        catch (UpdateLimitException limit)
+        {
+            Preferences.Default.Set(RETRY_AT, limit.RetryAt.ToUnixTimeSeconds());
+            if (manual)
+            {
+                Status = RetryMessage(limit.RetryAt);
             }
         }
         catch (Exception) when (!manual)
@@ -62,6 +88,9 @@ public sealed class AppUpdateService
             Changed?.Invoke();
         }
     }
+
+    private static string RetryMessage(DateTimeOffset retry) =>
+        $"GitHub временно ограничил проверку. Попробуйте после {retry.ToLocalTime():dd.MM HH:mm:ss}.";
 
     public void Dismiss()
     {

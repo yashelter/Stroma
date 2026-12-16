@@ -89,13 +89,31 @@ else
                 </select>
             </label>
         }
-        <label>Название <input @bind="_name" /></label>
-        <PoolPicker @bind-Keys="_keys" ShowTargets="true" />
+        @if (_keys.Count > 0)
+        {
+            <h3>@_name</h3>
+            @foreach (string key in _keys)
+            {
+                @if (State.Training.Exercises.Find(e => e.Key == key) is PoolExercise exercise)
+                {
+                    ExercisePlan plan = SportAppState.WithTarget(State.PreviewTarget(exercise), State.TodayTargets.GetValueOrDefault(key));
+                    <p>@exercise.Name <small class="muted">@(SportAppState.NeedsStartingWeight(exercise) ? "Нужен стартовый вес" : TrainingTargetText.Plan(plan))@(plan.SessionOnly ? " · разово" : "")</small></p>
+                }
+            }
+        }
+        <button class="@(_keys.Count == 0 ? "primary" : "")" @onclick="() => _wizard = true">@(_keys.Count == 0 ? "Создать тренировку" : "Изменить состав и цели")</button>
+        @if (_wizard)
+        {
+            <WorkoutWizard Today="true" OnClose="CloseWizard" />
+        }
         @if (!string.IsNullOrEmpty(_error))
         {
             <p role="alert">@_error</p>
         }
-        <button class="primary" disabled="@(_keys.Count == 0 || _starting)" @onclick="StartAsync">Начать тренировку</button>
+        @if (_keys.Count > 0)
+        {
+            <button class="primary" disabled="@_starting" @onclick="StartAsync">Начать тренировку</button>
+        }
     </div>
 }
 
@@ -196,8 +214,18 @@ else
 
     private int WorkoutsLast7Days => State.History.Count(w => w.CompletedAt.HasValue && w.StartedAt.ToLocalTime().Date >= DateTime.Today.AddDays(-6));
 
+    private bool _wizard;
+
+    private void CloseWizard()
+    {
+        _wizard = false;
+        _error = null;
+        _template = State.Training.Workouts.Find(w => w.Id == State.TodayDraftTemplateId);
+    }
+
     private void SelectTemplate(ChangeEventArgs args)
     {
+        State.TodayTargets.Clear();
         _template = Guid.TryParse(args.Value?.ToString(), out Guid id) ? State.Training.Workouts.Find(w => w.Id == id) : null;
         State.TodayDraftTemplateId = _template?.Id;
         _keys = _template?.ExerciseKeys.ToList() ?? new();

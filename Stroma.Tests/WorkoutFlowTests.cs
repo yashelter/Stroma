@@ -4,10 +4,34 @@ using Stroma.Core;
 
 namespace Stroma.Tests;
 
-public sealed class WorkoutFlowTests : IDisposable
+public sealed partial class WorkoutFlowTests : IDisposable
 {
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"stroma-workout-{Guid.NewGuid():N}.db");
     private readonly InactivePlatform _platform = new();
+
+    [Fact]
+    public async Task SessionTargetSurvivesReopeningWithoutChangingNextWorkout()
+    {
+        using SportAppState state = new(new SqliteSportRepository(_dbPath), _platform, _platform);
+        await state.InitializeAsync();
+        PoolExercise press = new("press", "Жим", 3, 60m, 2.5m, [12, 10]);
+        Assert.True(await state.SaveTrainingAsync(state.Training with { Exercises = [press] }));
+        state.TodayTargets[press.Key] = new SessionTarget(55m, 1, 8);
+        Assert.Null(await state.StartWorkoutAsync("Сегодня", [press.Key]));
+        Assert.Empty(state.TodayTargets);
+        using SportAppState reopened = new(new SqliteSportRepository(_dbPath), _platform, _platform);
+        await reopened.InitializeAsync();
+        ExercisePlan plan = Assert.Single(reopened.ActiveWorkout!.Plan.Exercises);
+        Assert.True(plan.SessionOnly);
+        Assert.Equal((55m, 1, 8), (plan.Weight, plan.Sets, plan.MinReps));
+        Assert.True(await reopened.SaveSetAsync(new SetInput(Guid.NewGuid(), plan.Id, 55m, 8, false, false, false)));
+        await reopened.CompleteActiveWorkoutAsync();
+        Assert.Null(reopened.Recommend(reopened.LastCompleted!, plan).Next);
+        Assert.Null(await reopened.StartWorkoutAsync("Снова", [press.Key]));
+        ExercisePlan next = Assert.Single(reopened.ActiveWorkout!.Plan.Exercises);
+        Assert.False(next.SessionOnly);
+        Assert.Equal((60m, 3, 12), (next.Weight, next.Sets, next.MinReps));
+    }
 
     [Theory]
     [InlineData(true)]

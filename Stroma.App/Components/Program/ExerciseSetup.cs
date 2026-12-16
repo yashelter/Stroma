@@ -99,20 +99,33 @@ public sealed class ExerciseSetup
         PerDumbbell = info.Equipment == DUMBBELLS;
     }
 
-    public void ToggleSets()
+    private bool _chosenSets;
+
+    private int SuggestedSets(int index) => _chosenSets || _original?.SetsByStage != null
+        ? Stages[index].Sets : Sets + (index * 2 >= Stages.Count ? 1 : 0);
+
+    public string SetPreview(bool individual) => string.Join(" → ", Stages.Select((stage, index) =>
+        $"{(individual ? SuggestedSets(index) : Sets)} × {stage.Reps}"));
+
+    public void SelectSets(bool individual)
     {
-        if (IndividualSets)
+        if (individual == IndividualSets)
+        {
+            return;
+        }
+        if (!individual)
         {
             Sets = Stages[0].Sets;
         }
         else
         {
-            foreach (Stage stage in Stages)
+            for (int i = 0; i < Stages.Count; i++)
             {
-                stage.Sets = Sets;
+                Stages[i].Sets = SuggestedSets(i);
             }
+            _chosenSets = true;
         }
-        IndividualSets = !IndividualSets;
+        IndividualSets = individual;
     }
 
     public void AddStage()

@@ -17,7 +17,7 @@ public static class TrainingProgression
         int maxReps = isDouble ? (exercise.MaxReps ?? 12) : minReps;
         decimal weight = isDouble
             ? (progress.WorkingWeight ?? exercise.StartWeight)
-            : (progress.CycleStart ?? exercise.StartWeight) + exercise.Step * progress.Stage;
+            : progress.CycleWeights?[progress.Stage] ?? (progress.CycleStart ?? exercise.StartWeight) + exercise.Step * progress.Stage;
         int sets = exercise.Mode == CYCLE && exercise.SetsByStage != null ? exercise.SetsByStage[progress.Stage] : exercise.Sets;
         return new ExercisePlan(Guid.NewGuid(), exercise.Name, sets, minReps, maxReps, weight, exercise.Step,
             exercise.RestSeconds, ProgressionMode: exercise.Mode, LoadUnit: exercise.LoadUnit, CanonicalKey: exercise.Key,
@@ -35,6 +35,10 @@ public static class TrainingProgression
     {
         Recommendation current = new(plan.Weight, "Повторите текущую цель.", Reps: plan.MinReps,
             DurationSeconds: plan.TargetDurationSeconds, Distance: plan.TargetDistance);
+        if (plan.SessionOnly)
+        {
+            return (current with { Reason = "Разовая цель. Прогресс упражнения сохранён." }, null);
+        }
         if (plan.ProgressRevision != progress.Revision || history.Any(w => IsLater(w, workout) &&
             w.Plan.Exercises.Any(e => e.ProgressRevision == progress.Revision && IsAttempt(w, e, exercise.Key))))
         {
@@ -122,7 +126,7 @@ public static class TrainingProgression
             {
                 return (current with { Reason = "Повторите ступень с тем же весом и числом повторов." }, null);
             }
-            next = next with { Stage = 0 };
+            next = next with { Stage = 0, CycleWeights = null };
             return Next(exercise, next, "Два недобора подряд. Предлагаем начать цикл с прежнего стартового веса.", requiresReview: true);
         }
 
@@ -149,7 +153,7 @@ public static class TrainingProgression
         }
 
         decimal start = progress.CycleStart ?? exercise.StartWeight;
-        return next with { Cycle = progress.Cycle + 1, Stage = 0, CycleStart = start + exercise.Step };
+        return next with { Cycle = progress.Cycle + 1, Stage = 0, CycleStart = start + exercise.Step, CycleWeights = null };
     }
 
     public static (WorkoutDocument Workout, ExercisePlan Plan)? FindPreviousAttempt(
@@ -174,7 +178,7 @@ public static class TrainingProgression
             (candidate.CompletedAt == reference.CompletedAt && candidate.Id.CompareTo(reference.Id) > 0));
 
     private static bool IsAttempt(WorkoutDocument workout, ExercisePlan plan, string key, LegacyExerciseKeys? legacyKeys = null) =>
-        TrainingMigration.HistoryKey(workout, plan, legacyKeys) == key &&
+        !plan.SessionOnly && TrainingMigration.HistoryKey(workout, plan, legacyKeys) == key &&
         workout.SkippedExerciseIds?.Contains(plan.Id) != true && workout.Sets.Any(s => s.ExerciseId == plan.Id && !s.Warmup);
 
     internal static Recommendation RecommendMetric(ExercisePlan plan, IReadOnlyList<SetInput> working)
