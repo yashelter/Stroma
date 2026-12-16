@@ -13,21 +13,15 @@
     int remaining = exercises.Where(e => workout.SkippedExerciseIds?.Contains(e.Id) != true)
         .Sum(e => Math.Max(0, e.Sets - workout.Sets.Count(s => !s.Warmup && s.ExerciseId == e.Id)));
     int doneWorkingSets = totalPlannedSets - remaining;
-    int progressPct = (int)Math.Round(doneWorkingSets * 100.0 / Math.Max(1, totalPlannedSets));
 }
 
 <div class="workout">
     <div class="workout-head">
         <button class="quiet small" @onclick='() => { State.Section = "Сегодня"; State.Notify(); }'>← Свернуть</button>
-        <div style="text-align:center;">
-            <strong>@workout.Plan.Name</strong>
-            <div class="muted" style="font-size:.75rem;"><WorkoutClock StartedAt="workout.StartedAt" /></div>
-        </div>
-        <ActionButton Class="primary small" Confirm="@($"Осталось подходов — {remaining}. Завершить тренировку?")" OnClick="FinishAsync">Завершить</ActionButton>
-    </div>
-
-    <div class="progress-track" title="Выполнено @progressPct%">
-        <div class="progress-fill" style="width:@(progressPct)%"></div>
+        <WorkoutClock StartedAt="workout.StartedAt" />
+        <button class="workout-menu" aria-label="Список упражнений" @onclick="() => State.ShowAllExercises = true">
+            <strong>@workout.Plan.Name</strong> ☰
+        </button>
     </div>
 
     @if (exercises.Count > 0)
@@ -35,20 +29,24 @@
         Index = Math.Clamp(Index, 0, exercises.Count - 1);
         ExercisePlan current = exercises[Index];
 
+        <div class="exercise-tabs" aria-label="Быстрый переход между упражнениями">
+            @for (int i = 0; i < exercises.Count; i++)
+            {
+                int target = i;
+                ExercisePlan item = exercises[i];
+                int done = workout.Sets.Count(s => s.ExerciseId == item.Id && !s.Warmup);
+                <button class="@(target == Index ? "selected" : done >= item.Sets ? "done" : "")"
+                        aria-label="@($"{item.Name}, {done} из {item.Sets}")" aria-pressed="@(target == Index)"
+                        @onclick="() => Select(target)"></button>
+            }
+        </div>
         <div class="exercise-switch">
             <button aria-label="Предыдущее упражнение" disabled="@(Index == 0)" @onclick="() => Select(Index - 1)">‹</button>
-            <div class="exercise-tabs">
-                @for (int i = 0; i < exercises.Count; i++)
-                {
-                    int target = i;
-                    ExercisePlan item = exercises[i];
-                    bool done = workout.Sets.Count(s => s.ExerciseId == item.Id && !s.Warmup) >= item.Sets;
-                    <button class="@(target == Index ? "selected" : done ? "done" : "")" aria-label="@item.Name"
-                            aria-pressed="@(target == Index)" @onclick="() => Select(target)">@(target + 1)</button>
-                }
+            <div>
+                <small class="muted">Упражнение @(Index + 1) из @exercises.Count</small>
+                <h2>@current.Name</h2>
             </div>
             <button aria-label="Следующее упражнение" disabled="@(Index == exercises.Count - 1)" @onclick="() => Select(Index + 1)">›</button>
-            <button aria-label="Список упражнений" @onclick="() => State.ShowAllExercises = true">☰</button>
         </div>
 
         @if (State.ShowAllExercises)
@@ -57,7 +55,7 @@
                 <div class="sheet-card exercise-picker" role="dialog" aria-modal="true" aria-label="Упражнения">
                     <div class="workout-head">
                         <strong>@doneWorkingSets / @totalPlannedSets подх.</strong>
-                        <div></div>
+                        <small class="muted">@workout.Plan.Name</small>
                         <button class="small" data-dismiss @onclick="() => State.ShowAllExercises = false">Закрыть</button>
                     </div>
                     @for (int i = 0; i < exercises.Count; i++)
@@ -66,7 +64,7 @@
                         ExercisePlan item = exercises[i];
                         int done = workout.Sets.Count(s => s.ExerciseId == item.Id && !s.Warmup);
                         <button class="wide @(target == Index ? "selected" : "")" @onclick="() => Select(target)">
-                            <span>@(i + 1). @item.Name</span>
+                            <span>@(i + 1). @item.Name<br /><small>@TrainingTargetText.Plan(item)</small></span>
                             <small>@(workout.SkippedExerciseIds?.Contains(item.Id) == true ? "Пропущено" : $"{done} / {item.Sets}")</small>
                         </button>
                     }
@@ -106,8 +104,12 @@
             }
         }
         <div class="panel current-exercise" inert="@(resting || State.ShowAllExercises)">
-            <ExerciseCard @key="current.Id" Exercise="current" OnSetSaved="set => HandleSetSaved(current, set)" />
+            <ExerciseCard @key="current.Id" Exercise="current" Remaining="@remaining" OnFinish="FinishAsync" OnSetSaved="set => HandleSetSaved(current, set)" />
         </div>
+    }
+    else
+    {
+        <ActionButton Class="wide" Confirm="Завершить тренировку?" OnClick="FinishAsync">Завершить тренировку</ActionButton>
     }
 </div>
 

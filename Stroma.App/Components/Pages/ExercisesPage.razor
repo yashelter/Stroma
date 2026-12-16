@@ -1,50 +1,44 @@
 @inject SportAppState State
 
-<h1>Упражнения</h1>
-<div class="actions">
-    <button class="primary" @onclick="() => Edit(null)">＋ Создать упражнение</button>
-    <button @onclick="() => _showImport = true">Импорт</button>
-</div>
+@using static Stroma.App.Components.Program.ExerciseGroup
 
-@if (_editing)
+<div class="diary-heading">
+    <h1>Упражнения</h1>
+    <span class="diary-pill">@State.Training.Exercises.Count в базе</span>
+</div>
+@if (State.Training.Exercises.Count > 0)
 {
-    <ExerciseWizard Original="_original" OnCancel="() => _editing = false" OnSaved="Saved" />
+    <input class="diary-search" type="search" aria-label="Поиск упражнений" placeholder="Поиск по названию" @bind="_search" @bind:event="oninput" />
+    <div class="wizard-options diary-filters">
+        @foreach (string group in Groups)
+        {
+            <button aria-pressed="@(_group == group ? "true" : "false")" @onclick="() => _group = group">@group</button>
+        }
+    </div>
 }
+<div class="diary-heading">
+    <button class="diary-link" @onclick="() => Edit(null)">＋ Создать упражнение</button>
+    <button class="diary-link" @onclick="() => _showImport = true">Импорт</button>
+</div>
 @if (_savedName != null)
 {
     <p class="badge ok" role="status">Сохранено · @_savedName</p>
 }
-
-@if (State.Training.Exercises.Count > 0)
+@if (!Matches.Any())
 {
-    <label>Поиск упражнений <input @bind="_search" @bind:event="oninput" /></label>
+    <p class="muted">@(State.Training.Exercises.Count == 0 ? "Создайте первое упражнение или импортируйте список." : "Ничего не найдено. Измените запрос или выберите «Все».")</p>
 }
-@foreach (PoolExercise exercise in State.Training.Exercises.Where(e => e.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).OrderBy(e => e.Name))
+@foreach (PoolExercise item in Matches)
 {
-    ExercisePlan plan = TrainingProgression.Resolve(exercise, State.Training.ProgressFor(exercise.Key));
-    <div class="panel" @key="exercise.Key">
-        <h2>@exercise.Name</h2>
-        @if (SportAppState.NeedsStartingWeight(exercise))
-        {
-            <p class="muted">Укажите стартовый вес</p>
-        }
-        else
-        {
-            <p>@TrainingTargetText.Plan(plan)</p>
-            @if (plan.ExerciseCycle.HasValue)
-            {
-                <p class="muted">Цикл @plan.ExerciseCycle · ступень @plan.ExerciseStage из @exercise.RepsByStage!.Count</p>
-            }
-            else if (exercise.Mode == TrainingProgression.DOUBLE)
-            {
-                <p class="muted">Двойная прогрессия</p>
-            }
-        }
-        <button class="small" @onclick="() => Edit(exercise)">Настроить</button>
-        @{ bool used = State.Training.Workouts.Any(w => w.ExerciseKeys.Contains(exercise.Key)); }
-        <ActionButton Class="small danger" Confirm="@(used ? "Удалить упражнение и его прогресс, убрать из шаблонов и удалить опустевшие шаблоны?" : "Удалить упражнение и его прогресс?")"
-                      OnClick="() => State.DeleteExerciseAsync(exercise.Key, used)">Удалить</ActionButton>
-    </div>
+    <ExerciseLine @key="item.Key" Plan="State.PreviewTarget(item)" Missing="SportAppState.NeedsStartingWeight(item)" OnSelect="() => Open(item)" />
+}
+@if (_editing)
+{
+    <ExerciseWizard Original="_original" OnCancel="() => _editing = false" OnSaved="Saved" />
+}
+else if (_original != null)
+{
+    <ExerciseDetails Item="_original" CanDelete="true" OnEdit="() => Edit(_original)" OnClose="() => _original = null" />
 }
 
 @if (_showImport)
@@ -53,6 +47,18 @@
 }
 
 @code {
+    private static readonly string[] Groups = [ALL, UPPER, LOWER];
+    private string _group = ALL;
+    private IEnumerable<PoolExercise> Matches => State.Training.Exercises
+        .Where(e => e.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            (_group == ALL || Group(Muscles(e, State.CustomExercises)) == _group)).OrderBy(e => e.Name);
+
+    private void Open(PoolExercise item)
+    {
+        _original = item;
+        _editing = SportAppState.NeedsStartingWeight(item);
+    }
+
     private bool _editing, _showImport;
     private string _search = "";
     private string? _savedName;
@@ -68,6 +74,8 @@
     private void Saved(PoolExercise exercise)
     {
         _savedName = exercise.Name;
+        _original = null;
+        _group = ALL;
         _editing = false;
         _search = "";
     }

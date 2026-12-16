@@ -10,6 +10,25 @@ public sealed partial class WorkoutFlowTests : IDisposable
     private readonly InactivePlatform _platform = new();
 
     [Fact]
+    public void TemplateSelectionCreatesIndependentDraftAndClearsOneTimeChanges()
+    {
+        using SportAppState state = new(new SqliteSportRepository(_dbPath), _platform, _platform);
+        WorkoutTemplate template = new(Guid.NewGuid(), "Верх тела", ["press", "row"]);
+        state.TodayTargets["press"] = new SessionTarget(40m, 2, 8);
+        state.Section = "Шаблоны";
+        state.SelectTodayTemplate(template);
+        Assert.Equal("Сегодня", state.Section);
+        Assert.Equal(template.Id, state.TodayDraftTemplateId);
+        Assert.Equal(template.Name, state.TodayDraftName);
+        Assert.Empty(state.TodayTargets);
+        state.TodayDraftKeys.Reverse();
+        Assert.Equal("press", template.ExerciseKeys[0]);
+        state.SelectTodayTemplate(null);
+        Assert.Empty(state.TodayDraftKeys);
+        Assert.Null(state.TodayDraftTemplateId);
+    }
+
+    [Fact]
     public async Task SessionTargetSurvivesReopeningWithoutChangingNextWorkout()
     {
         using SportAppState state = new(new SqliteSportRepository(_dbPath), _platform, _platform);

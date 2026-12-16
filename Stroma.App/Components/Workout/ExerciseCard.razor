@@ -11,14 +11,62 @@
 }
 
 <div class="exercise" tabindex="-1" @ref="_editor">
-    <p class="eyebrow">
-        @(Exercise.Muscles ?? info.Muscles)
-        @if (Exercise.PerDumbbell) { <span> · ЗА 1 ГАНТЕЛЬ</span> }
-        @if (!string.IsNullOrWhiteSpace(Exercise.SupersetGroup)) { <span> · СУПЕРСЕТ @Exercise.SupersetGroup</span> }
-    </p>
-    <div class="exercise-title">
-        <h2>@Exercise.Name</h2>
-        <span class="muted">Отдых @Exercise.RestSeconds с</span>
+    @{
+        int editingIndex = _editingSetId.HasValue ? workingSets.FindIndex(s => s.Id == _editingSetId) : -1;
+        int currentIndex = editingIndex >= 0 ? editingIndex : workingCount;
+        (string prevSetText, string? prevSummary) = PreviousAttemptInfo(currentIndex);
+    }
+
+    <div class="workout-target">
+        @if (CurrentCycle() is { } data && data.Item.RepsByStage is { } reps)
+        {
+            <div class="cycle-progress">
+                <small>Цикл @Exercise.ExerciseCycle · ступень @Exercise.ExerciseStage из @reps.Count</small>
+                <span>Отдых @Exercise.RestSeconds с</span>
+            </div>
+            <strong>@PlannedValueText</strong>
+            <details>
+                <summary>@(Exercise.Muscles ?? info.Muscles) · повторы в цикле</summary>
+                @{ int stage = data.Progress.Stage + 1; }
+                <ol class="progress-steps" aria-label="Повторения по ступеням">
+                    @for (int i = 0; i < reps.Count; i++)
+                    {
+                        int number = i + 1;
+                        <li class="@(number < stage ? "done" : "")" aria-current="@(number == stage ? "step" : null)"
+                            aria-label="Ступень @number, @reps[i] повт.">
+                            @reps[i]
+                        </li>
+                    }
+                </ol>
+            </details>
+            @if (!Exercise.IncreaseAllowed || State.ActiveWorkout.IsDeload)
+            {
+                <div class="cycle-next">Ступень сохраняется без повышения нагрузки</div>
+            }
+            else if (!isSkipped && !exSets.Any(s => s.Pain || s.TechniqueIssue) &&
+                     workingSets.Take(Exercise.Sets).All(s => s.Weight == Exercise.Weight && s.Reps >= Exercise.MinReps))
+            {
+                ExercisePlan next = TrainingProgression.NextCycleTarget(data.Item, data.Progress);
+                <div class="cycle-next">
+                    @(next.ExerciseCycle != Exercise.ExerciseCycle ? $"При успехе · цикл {next.ExerciseCycle}" : "При успехе")
+                    → <strong>@TrainingTargetText.Plan(next)</strong>
+                </div>
+            }
+        }
+        else
+        {
+            <div class="cycle-progress">
+                <small>@(Exercise.Muscles ?? info.Muscles)</small>
+                <span>Отдых @Exercise.RestSeconds с</span>
+            </div>
+            <strong>@PlannedValueText</strong>
+        }
+        @if (Exercise.PerDumbbell) { <small>Вес одной гантели</small> }
+        @if (!string.IsNullOrWhiteSpace(Exercise.SupersetGroup)) { <small>Суперсет @Exercise.SupersetGroup</small> }
+        @if (!string.IsNullOrEmpty(prevSetText))
+        {
+            <small>Прошлый раз · @prevSetText</small>
+        }
         @if (!string.IsNullOrWhiteSpace(State.ActiveWorkout.TargetRir))
         {
             <span class="badge">RIR @State.ActiveWorkout.TargetRir</span>
@@ -39,63 +87,6 @@
         {
             <span class="badge warn">Пропущено</span>
         }
-    </div>
-
-    @if (Exercise.ExerciseCycle is int cycle && Exercise.ExerciseStage is int stage)
-    {
-        if (CurrentCycle() is { } data && data.Item.RepsByStage is { } reps)
-        {
-            <div class="cycle-progress">
-                <div>
-                    <strong>Цикл @cycle</strong>
-                    <small>Ступень @stage/@reps.Count</small>
-                </div>
-                <ol class="progress-steps" aria-label="Повторения по ступеням">
-                    @for (int i = 0; i < reps.Count; i++)
-                    {
-                        int number = i + 1;
-                        <li class="@(number < stage ? "done" : "")" aria-current="@(number == stage ? "step" : null)"
-                            aria-label="Ступень @number, @reps[i] повт.">
-                            @reps[i]
-                        </li>
-                    }
-                </ol>
-                <small>повт.</small>
-            </div>
-            if (!Exercise.IncreaseAllowed || State.ActiveWorkout.IsDeload)
-            {
-                <div class="cycle-next">Ступень сохраняется без повышения нагрузки</div>
-            }
-            else if (!isSkipped && !exSets.Any(s => s.Pain || s.TechniqueIssue) &&
-                     workingSets.Take(Exercise.Sets).All(s => s.Weight == Exercise.Weight && s.Reps >= Exercise.MinReps))
-            {
-                ExercisePlan next = TrainingProgression.NextCycleTarget(data.Item, data.Progress);
-                <div class="cycle-next">
-                    @(next.ExerciseCycle != cycle ? $"При успехе · цикл {next.ExerciseCycle}" : "При успехе")
-                    → <strong>@TrainingTargetText.Plan(next)</strong>
-                </div>
-            }
-        }
-        else
-        {
-            <span class="muted">Цикл @cycle · ступень @stage</span>
-        }
-    }
-
-    @{
-        int editingIndex = _editingSetId.HasValue ? workingSets.FindIndex(s => s.Id == _editingSetId) : -1;
-        int currentIndex = editingIndex >= 0 ? editingIndex : workingCount;
-        (string prevSetText, string? prevSummary) = PreviousAttemptInfo(currentIndex);
-    }
-    <div class="comparison">
-        <div>
-            <small>ПЛАН</small>
-            <strong>@PlannedValueText</strong>
-        </div>
-        <div>
-            <small>ПРОШЛЫЙ РАЗ</small>
-            <strong>@prevSetText</strong>
-        </div>
     </div>
 
     <div class="set-progress">
@@ -137,20 +128,18 @@
     @if (Exercise.ProgressionMode is not (TrainingProgression.DURATION or TrainingProgression.DISTANCE))
     {
         <div class="sliders">
-            <div class="slider-row">
+            <div class="set-counter">
                 <span class="slider-label">Вес, @TrainingTargetText.Unit(LoadUnit)</span>
                 <button type="button" class="btn-minus" aria-label="Уменьшить вес" @onclick="() => Draft.Weight = Math.Max(0, Draft.Weight - step)">−</button>
-                <input type="range" min="0" max="@maxSliderWeight.ToString(System.Globalization.CultureInfo.InvariantCulture)" step="@step.ToString(System.Globalization.CultureInfo.InvariantCulture)" @bind="Draft.Weight" @bind:event="oninput" />
                 <button type="button" class="btn-plus" aria-label="Увеличить вес" @onclick="() => Draft.Weight += step">+</button>
-                <input type="number" min="0" step="any" inputmode="decimal" @bind="Draft.Weight" />
+                <input type="number" min="0" step="any" aria-label="Вес" inputmode="decimal" @bind="Draft.Weight" />
             </div>
 
-            <div class="slider-row">
+            <div class="set-counter">
                 <span class="slider-label">Повторения</span>
                 <button type="button" class="btn-minus" aria-label="Уменьшить повторения" @onclick="() => Draft.Reps = Math.Max(0, Draft.Reps - 1)">−</button>
-                <input type="range" min="0" max="@Math.Max(50, Math.Max(Exercise.MaxReps, Draft.Reps))" step="1" @bind="Draft.Reps" @bind:event="oninput" />
                 <button type="button" class="btn-plus" aria-label="Увеличить повторения" @onclick="() => Draft.Reps++">+</button>
-                <input type="number" min="0" step="1" @bind="Draft.Reps" />
+                <input type="number" min="0" step="1" inputmode="numeric" aria-label="Повторы" @bind="Draft.Reps" />
             </div>
 
         </div>
@@ -175,27 +164,34 @@
         </div>
     }
 
-    <div class="checks set-flags">
-        <label><input type="checkbox" @bind="Draft.Warmup" /> Разминка</label>
-        <label><input type="checkbox" @bind="Draft.Pain" /> Боль</label>
-        <label><input type="checkbox" @bind="Draft.TechniqueIssue" /> Техника нарушена</label>
-    </div>
-
-    @if (!Draft.Warmup)
-    {
-        <div class="set-rir">
-            <span class="muted" style="font-size:.86rem;">RIR</span>
-            <div class="chip-group">
-                <button type="button" class="chip @(Draft.Rir == null ? "selected" : "")" @onclick="() => Draft.Rir = null">—</button>
-                <button type="button" class="chip @(Draft.Rir == 0 ? "selected" : "")" @onclick="() => Draft.Rir = 0">0</button>
-                <button type="button" class="chip @(Draft.Rir == 1 ? "selected" : "")" @onclick="() => Draft.Rir = 1">1</button>
-                <button type="button" class="chip @(Draft.Rir == 2 ? "selected" : "")" @onclick="() => Draft.Rir = 2">2</button>
-                <button type="button" class="chip @(Draft.Rir == 3 ? "selected" : "")" @onclick="() => Draft.Rir = 3">3</button>
-                <button type="button" class="chip @(Draft.Rir >= 4 ? "selected" : "")" @onclick="() => Draft.Rir = 4">4+</button>
-            </div>
+    <details class="set-extra">
+        <summary>Разминка · боль · техника · RIR @(Draft.Rir?.ToString() ?? "")</summary>
+        <div class="checks set-flags">
+            <label><input type="checkbox" @bind="Draft.Warmup" /> Разминка</label>
+            <label><input type="checkbox" @bind="Draft.Pain" /> Боль</label>
+            <label><input type="checkbox" @bind="Draft.TechniqueIssue" /> Техника нарушена</label>
         </div>
-    }
 
+        @if (!Draft.Warmup)
+        {
+            <div class="set-rir">
+                <span class="muted" style="font-size:.86rem;">RIR</span>
+                <div class="chip-group">
+                    <button type="button" class="chip @(Draft.Rir == null ? "selected" : "")" @onclick="() => Draft.Rir = null">—</button>
+                    <button type="button" class="chip @(Draft.Rir == 0 ? "selected" : "")" @onclick="() => Draft.Rir = 0">0</button>
+                    <button type="button" class="chip @(Draft.Rir == 1 ? "selected" : "")" @onclick="() => Draft.Rir = 1">1</button>
+                    <button type="button" class="chip @(Draft.Rir == 2 ? "selected" : "")" @onclick="() => Draft.Rir = 2">2</button>
+                    <button type="button" class="chip @(Draft.Rir == 3 ? "selected" : "")" @onclick="() => Draft.Rir = 3">3</button>
+                    <button type="button" class="chip @(Draft.Rir >= 4 ? "selected" : "")" @onclick="() => Draft.Rir = 4">4+</button>
+                </div>
+            </div>
+        }
+
+    </details>
+    @if (Draft.Pain || Draft.TechniqueIssue)
+    {
+        <span class="badge warn">@(Draft.Pain ? "Боль" : "Техника нарушена")</span>
+    }
     <div class="set-submit">
         @if (_invalid)
         {
@@ -206,11 +202,12 @@
             <p role="alert">Подход не записан. Проверьте, не пропущено ли упражнение.</p>
         }
         <button class="primary wide" disabled="@(isSkipped || _savingSet)" @onclick="CompleteSetAsync">
-            @(_savingSet ? "Сохранение…" : _editingSetId.HasValue ? "Сохранить изменения" : "Завершить подход")
+            @(_savingSet ? "Сохранение…" : _editingSetId.HasValue ? "Сохранить изменения" : Draft.Warmup ? "Записать разминку" : $"Записать подход {workingCount + 1}")
         </button>
     </div>
 
     <div class="set-actions">
+        <ActionButton Class="small quiet" Confirm="@($"Осталось подходов — {Remaining}. Завершить тренировку?")" OnClick="OnFinish">Завершить тренировку</ActionButton>
         @if (_editingSetId.HasValue)
         {
             <button class="small quiet" @onclick="CancelEdit">Отмена правки</button>
@@ -229,6 +226,18 @@
         }
     </div>
 
+    @if (Exercise.ProgressionMode is not (TrainingProgression.DURATION or TrainingProgression.DISTANCE))
+    {
+        <details class="workout-ranges">
+            <summary>Ползунки веса и повторов</summary>
+            <label>Вес, @TrainingTargetText.Unit(LoadUnit)
+                <input type="range" min="0" max="@maxSliderWeight.ToString(System.Globalization.CultureInfo.InvariantCulture)" step="@step.ToString(System.Globalization.CultureInfo.InvariantCulture)" @bind="Draft.Weight" @bind:event="oninput" />
+            </label>
+            <label>Повторы
+                <input type="range" min="0" max="@Math.Max(50, Math.Max(Exercise.MaxReps, Draft.Reps))" step="1" @bind="Draft.Reps" @bind:event="oninput" />
+            </label>
+        </details>
+    }
     @if (_showReplace && exSets.Count == 0)
     {
         <div class="panel" style="margin:.5rem 0;padding:.8rem;">
@@ -299,6 +308,8 @@
 
 @code {
     [Parameter, EditorRequired] public ExercisePlan Exercise { get; set; } = default!;
+    [Parameter] public int Remaining { get; set; }
+    [Parameter] public EventCallback OnFinish { get; set; }
     [Parameter] public EventCallback<SetInput?> OnSetSaved { get; set; }
 
     private const int MAX_SET_MARKERS = 12;
@@ -470,7 +481,7 @@
             State.History, key, active with { CompletedAt = DateTimeOffset.MaxValue }, State.Training.LegacyKeys);
         if (attempt is not { } previous)
         {
-            return ("Нет данных", null);
+            return ("", null);
         }
         List<SetInput> prevWorking = previous.Workout.Sets
             .Where(s => s.ExerciseId == previous.Plan.Id && !s.Warmup)

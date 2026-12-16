@@ -1,0 +1,25 @@
+@using System.Globalization
+@inject SportAppState State
+
+@{
+    DateTime today = DateTime.Today;
+    DateTime monday = today.AddDays(-(((int)today.DayOfWeek + DAYS_PER_WEEK - 1) % DAYS_PER_WEEK));
+    HashSet<DateTime> visits = State.History.Where(w => w.CompletedAt != null)
+        .Select(w => w.StartedAt.LocalDateTime.Date).Where(day => day >= monday && day <= today).ToHashSet();
+}
+<div class="diary-week" aria-label="Тренировки за неделю">
+    @for (int i = 0; i < DAYS_PER_WEEK; i++)
+    {
+        DateTime day = monday.AddDays(i);
+        bool attended = visits.Contains(day);
+        <div aria-label="@(day.ToString("d MMMM", Russian) + (attended ? " · тренировка" : ""))">
+            <small>@day.ToString("ddd", Russian)</small>
+            <strong class="@(day == today ? "current" : attended ? "visited" : "")">@(attended ? "✓" : day.Day.ToString())</strong>
+        </div>
+    }
+</div>
+
+@code {
+    private const int DAYS_PER_WEEK = 7;
+    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
+}

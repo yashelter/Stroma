@@ -5,91 +5,34 @@
 
 <h1>Настройки</h1>
 
-<nav class="settings-links" aria-label="Дневник">
-    <button @onclick='() => { State.Section = "История"; State.Notify(); }'>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12A9 9 0 1 0 6 5L3 8M3 3V8H8M12 7V12L16 14" /></svg>
-        История
+<div class="preferences">
+    <button @ref="_profileToggle" class="pref-item" @onclick="() => Open(Pane.Profile)">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a4 4 0 1 0 .1 0M4 21a8 7 0 0 1 16 0" /></svg>
+        <span>Профиль<small>@State.Profile.Goal · @TrainingTargetText.Unit(State.Profile.Units)</small></span>
     </button>
-    <button @onclick='() => { State.Section = "Прогресс"; State.Notify(); }'>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V14M11 20V9M18 20V4M2 20H21" /></svg>
-        Прогресс
-    </button>
-</nav>
-
-<div class="panel profile-settings">
-    <button @ref="_profileToggle" class="profile-toggle quiet" aria-expanded="@(_editing.ToString().ToLowerInvariant())" @onclick="ToggleProfile">
-        <span>
-            <strong>Профиль</strong>
-            <small>@(string.IsNullOrWhiteSpace(State.Profile.Name) ? "Личные параметры" : State.Profile.Name)</small>
-        </span>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9 12 16 19 9" /></svg>
-    </button>
-    @if (_editing)
-    {
-        <div class="form-grid">
-            <label>Имя <input @bind="_name" /></label>
-            <label>Возраст <input type="number" min="1" max="120" @bind="_age" /></label>
-            <label>Рост, см <input type="number" min="50" max="250" step="0.5" @bind="_height" /></label>
-            <label>Масса тела, @TrainingTargetText.Unit(_units) <input type="number" min="0" step="any" @bind="_weight" /></label>
-            <label>Талия, см <input type="number" min="30" max="250" step="0.5" @bind="_waist" /></label>
-            <label>Цель <input @bind="_goal" /></label>
-            <label>Оборудование <input @bind="_equipment" /></label>
-            <label>Ограничения <input @bind="_limitations" /></label>
-            <label>Цель ккал <input type="number" min="0" @bind="_targetCalories" /></label>
-            <label>Цель белка, г <input type="number" min="0" @bind="_targetProtein" /></label>
-            <label>Единицы
-                <select @bind="Units">
-                    <option value="kg">Кг / см</option>
-                    <option value="lb">Фунты / см</option>
-                </select>
-            </label>
-        </div>
-
-        <div class="checks">
-            <label><input type="checkbox" @bind="_nutritionEnabled" /> Показывать раздел «Питание»</label>
-        </div>
-
-        <h3>Показатели на экране «Сегодня»</h3>
-        <div class="checks">
-            <label><input type="checkbox" @bind="_showWeightMetric" /> Средний вес</label>
-            <label><input type="checkbox" @bind="_showWorkoutsMetric" /> Тренировки за неделю</label>
-            <label><input type="checkbox" @bind="_showCaloriesMetric" /> Цель ккал</label>
-            <label><input type="checkbox" @bind="_showProteinMetric" /> Цель белка</label>
-        </div>
-
-        @if (Invalid)
-        {
-            <p role="alert">Проверьте параметры профиля и допустимые диапазоны чисел.</p>
-        }
-        <ActionButton Class="primary wide" Disabled="@(Invalid || _savingSetting)" OnClick="() => SaveSettingAsync(SaveAsync)">Сохранить профиль</ActionButton>
-    }
     @if (!string.IsNullOrEmpty(_status))
     {
-        <p role="status" class="badge ok">@_status</p>
+        <span role="status" class="badge ok">@_status</span>
     }
-</div>
-
-<div class="panel settings-options">
-    <div class="settings-row">
-        <h2>Автоприменение рекомендаций</h2>
-        <ActionButton Class="small" Disabled="_savingSetting" OnClick="() => SaveSettingAsync(ToggleAutoApplyAsync)">
-            @(State.Profile.AutoApplyRecommendations ? "Отключить" : "Включить")
-        </ActionButton>
-    </div>
-    <p class="muted">
-        @(State.Profile.AutoApplyRecommendations
-            ? "После завершения тренировки новые цели сохраняются автоматически. Сброс цикла нужно подтвердить вручную."
-            : "Выбирайте новые цели вручную в итогах тренировки.")
-    </p>
-    <div class="settings-row">
-        <h2>Адаптация</h2>
-        <ActionButton Class="small" Disabled="_savingSetting" OnClick="() => SetAdaptationAsync(State.Profile.AdaptationWeek.HasValue ? null : 1)">
-            @(State.Profile.AdaptationWeek.HasValue ? "Отключить" : "Включить")
-        </ActionButton>
-    </div>
+    <button class="pref-item" @onclick='() => { State.Section = "История"; State.Notify(); }'>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v15H4ZM8 3v6m8-6v6M4 11h16m-11 5 2 2 4-4" /></svg>
+        История тренировок
+    </button>
+    <button class="pref-item" @onclick='() => { State.Section = "Прогресс"; State.Notify(); }'>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V4m0 16h16M8 16v-4m5 4V8m5 8V5" /></svg>
+        Прогресс
+    </button>
+    <h2>Тренировки</h2>
+    <ActionButton Class="pref-switch" Disabled="_savingSetting" OnClick="() => SaveSettingAsync(ToggleAutoApplyAsync)">
+        <span>Автоприменение<small>@(State.Profile.AutoApplyRecommendations ? "Новые цели сохраняются после занятия" : "Подтверждайте цели в итогах")</small></span>
+        <span class="pref-knob" role="switch" aria-label="Автоприменение" aria-checked="@(State.Profile.AutoApplyRecommendations ? "true" : "false")"></span>
+    </ActionButton>
+    <ActionButton Class="pref-switch" Disabled="_savingSetting" OnClick="() => SetAdaptationAsync(State.Profile.AdaptationWeek.HasValue ? null : 1)">
+        <span>Адаптация<small>@(State.Profile.AdaptationWeek switch { 1 => "Неделя 1 · один рабочий подход", 2 or 3 => $"Неделя {State.Profile.AdaptationWeek} · до двух подходов", 4 => "Неделя 4 · полный объём", _ => "Вводные тренировки отключены" })</small></span>
+        <span class="pref-knob" role="switch" aria-label="Адаптация" aria-checked="@(State.Profile.AdaptationWeek.HasValue ? "true" : "false")"></span>
+    </ActionButton>
     @if (State.Profile.AdaptationWeek is int week)
     {
-        <p class="muted">Неделя @week · @(week switch { 1 => "1 подход", 2 or 3 => "до 2 подходов", _ => "по программе" })</p>
         <div class="settings-choice" role="group" aria-label="Неделя адаптации">
             @foreach (int number in Enumerable.Range(1, 4))
             {
@@ -97,10 +40,7 @@
                               OnClick="() => SetAdaptationAsync(number)">@number</ActionButton>
             }
         </div>
-    }
-    else
-    {
-        <p class="muted">Выключена. Нагрузка по программе.</p>
+
     }
 
     <h2>Тема</h2>
@@ -111,75 +51,156 @@
                           OnClick="() => SaveSettingAsync(ct => State.SetThemeAsync(theme, ct))">@label</ActionButton>
         }
     </div>
+
+    <button class="pref-item" @onclick="() => Open(Pane.Update)">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+        <span>Обновления<small>@(Updates.Available == null ? $"Версия {Updates.CurrentVersion}" : $"Доступна {Updates.Available.Tag}")</small></span>
+    </button>
+    <button class="pref-item" @onclick="() => Open(Pane.Data)">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l3 3h8v11H3Z M12 11v6m-3-3h6"/></svg>
+        Данные и экспорт
+    </button>
 </div>
 
-<div class="panel">
-    <h2>Анализ и экспорт</h2>
-    <div class="actions">
-        <button class="primary" @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
-        <ActionButton OnClick="() => State.ShareXlsxExportAsync()">Экспорт Excel (.xlsx)</ActionButton>
-        <ActionButton OnClick="() => State.ShareJsonBackupAsync()">Полный бэкап (.json)</ActionButton>
-        <ActionButton Confirm="Восстановление заменит все локальные данные. Продолжить?" OnClick="ImportBackupAsync">Восстановить из .json</ActionButton>
-    </div>
-    @if (!string.IsNullOrEmpty(_backupStatus))
-    {
-        <p role="status">@_backupStatus</p>
-    }
-</div>
+@if (_pane != Pane.Main && !_showAnalysis)
+{
+    <div class="sheet-backdrop wizard-layer">
+        <section class="sheet-card wizard profile-settings" role="dialog" aria-modal="true" aria-labelledby="pref-title">
+            <div class="wizard-head wizard-line">
+                <h2 id="pref-title">@(_pane switch { Pane.Profile => "Профиль", Pane.Update => "Обновления", _ => "Данные и экспорт" })</h2>
+                <button class="quiet" aria-label="Закрыть" data-dismiss disabled="@_savingSetting" @onclick="() => Open(Pane.Main)">×</button>
+            </div>
+            <div class="wizard-body">
+                @if (_pane == Pane.Profile)
+                {
+                    <div class="wizard-target">
+                        <small>Ваша цель</small>
+                        <strong>@_goal</strong>
+                        <small>Единицы веса · @TrainingTargetText.Unit(_units)</small>
+                    </div>
+                    <h3>Личные данные</h3>
+                    <div class="form-grid">
+                        <label>Имя <input @bind="_name" /></label>
+                        <label>Возраст <input type="number" min="1" max="120" @bind="_age" /></label>
+                        <label>Рост, см <input type="number" min="50" max="250" step="0.5" @bind="_height" /></label>
+                        <label>Масса тела, @TrainingTargetText.Unit(_units) <input type="number" min="0" step="any" @bind="_weight" /></label>
+                        <label>Талия, см <input type="number" min="30" max="250" step="0.5" @bind="_waist" /></label>
+                        <label>Цель <input @bind="_goal" /></label>
+                        <label>Оборудование <input @bind="_equipment" /></label>
+                        <label>Ограничения <input @bind="_limitations" /></label>
+                        <label>Цель ккал <input type="number" min="0" @bind="_targetCalories" /></label>
+                        <label>Цель белка, г <input type="number" min="0" @bind="_targetProtein" /></label>
+                        <label>Единицы
+                            <select @bind="Units">
+                                <option value="kg">Кг / см</option>
+                                <option value="lb">Фунты / см</option>
+                            </select>
+                        </label>
+                    </div>
 
-<div class="panel">
-    <h2>Обновления</h2>
-    <p class="muted">Установленная версия @Updates.CurrentVersion</p>
-    @if (Updates.IsBusy || Updates.IsChecking)
-    {
-        <UpdateProgress Percent="Updates.DownloadPercent" Message="@Updates.Status" />
-    }
-    else
-    {
-        <div class="actions">
-            <ActionButton OnClick="() => Updates.CheckAsync(manual: true)">Проверить обновления</ActionButton>
-            @if (Updates.Available != null)
+                    <div class="checks">
+                        <label><input type="checkbox" @bind="_nutritionEnabled" /> Показывать раздел «Питание»</label>
+                    </div>
+
+                    <h3>Показатели на экране «Сегодня»</h3>
+                    <div class="checks">
+                        <label><input type="checkbox" @bind="_showWeightMetric" /> Средний вес</label>
+                        <label><input type="checkbox" @bind="_showWorkoutsMetric" /> Тренировки за неделю</label>
+                        <label><input type="checkbox" @bind="_showCaloriesMetric" /> Цель ккал</label>
+                        <label><input type="checkbox" @bind="_showProteinMetric" /> Цель белка</label>
+                    </div>
+
+                    @if (Invalid)
+                    {
+                        <p role="alert">Проверьте параметры профиля и допустимые диапазоны чисел.</p>
+                    }
+                }
+                else if (_pane == Pane.Update)
+                {
+                    <div class="wizard-target">
+                        <small>Установлена версия</small>
+                        <strong>Stroma @Updates.CurrentVersion</strong>
+                    </div>
+                    @if (Updates.IsBusy || Updates.IsChecking)
+                    {
+                        <UpdateProgress Percent="Updates.DownloadPercent" Message="@Updates.Status" />
+                    }
+                    else
+                    {
+                        <div class="actions">
+                            <ActionButton Class="wide primary" OnClick="() => Updates.CheckAsync(manual: true)">Проверить обновления</ActionButton>
+                            @if (Updates.Available != null)
+                            {
+                                <ActionButton Class="primary" OnClick="() => Updates.DownloadAndInstallAsync()">Скачать и установить @Updates.Available.Tag</ActionButton>
+                            }
+                        </div>
+                        @if (!string.IsNullOrEmpty(Updates.Status))
+                        {
+                            <p role="status">@Updates.Status</p>
+                        }
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Updates.Available?.Notes))
+                    {
+                        <p class="muted" style="white-space:pre-wrap">@Updates.Available.Notes</p>
+                    }
+                }
+                else
+                {
+                    <div class="panel">
+                        <h2>Анализ и экспорт</h2>
+                        <div class="actions">
+                            <button class="primary" @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
+                            <ActionButton OnClick="() => State.ShareXlsxExportAsync()">Экспорт Excel (.xlsx)</ActionButton>
+                            <ActionButton OnClick="() => State.ShareJsonBackupAsync()">Полный бэкап (.json)</ActionButton>
+                            <ActionButton Confirm="Восстановление заменит все локальные данные. Продолжить?" OnClick="ImportBackupAsync">Восстановить из .json</ActionButton>
+                        </div>
+                        @if (!string.IsNullOrEmpty(_backupStatus))
+                        {
+                            <p role="status">@_backupStatus</p>
+                        }
+                    </div>
+
+                    <div class="panel">
+                        <h2>Управление данными</h2>
+                        <div class="actions">
+                            <button class="danger" @onclick="() => _confirmReset = true">Удалить все данные</button>
+                        </div>
+                        @if (_confirmReset)
+                        {
+                            <p class="muted">Все программы, история тренировок, замеры и настройки будут удалены с устройства без возможности восстановления.</p>
+                            <div class="actions">
+                                <ActionButton Class="danger" OnClick="ConfirmDeleteAsync">Да, удалить всё</ActionButton>
+                                <button class="quiet" @onclick="() => _confirmReset = false">Отмена</button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+            @if (_pane == Pane.Profile)
             {
-                <ActionButton Class="primary" OnClick="() => Updates.DownloadAndInstallAsync()">Скачать и установить @Updates.Available.Tag</ActionButton>
+                <div class="wizard-foot">
+                    <ActionButton Class="primary wide" Disabled="@(Invalid || _savingSetting)" OnClick="() => SaveSettingAsync(SaveAsync)">Сохранить профиль</ActionButton>
+                </div>
             }
-        </div>
-        @if (!string.IsNullOrEmpty(Updates.Status))
-        {
-            <p role="status">@Updates.Status</p>
-        }
-    }
-    @if (!string.IsNullOrWhiteSpace(Updates.Available?.Notes))
-    {
-        <p class="muted" style="white-space:pre-wrap">@Updates.Available.Notes</p>
-    }
-</div>
-
-<div class="panel">
-    <h2>Управление данными</h2>
-    <div class="actions">
-        <button class="danger" @onclick="() => _confirmReset = true">Удалить все данные</button>
+        </section>
     </div>
-    @if (_confirmReset)
-    {
-        <p class="muted">Все программы, история тренировок, замеры и настройки будут удалены с устройства без возможности восстановления.</p>
-        <div class="actions">
-            <ActionButton Class="danger" OnClick="ConfirmDeleteAsync">Да, удалить всё</ActionButton>
-            <button class="quiet" @onclick="() => _confirmReset = false">Отмена</button>
-        </div>
-    }
-</div>
+}
 
 <ChatGptAnalysisModal Visible="_showAnalysis" OnClose="() => _showAnalysis = false" />
 
 @code {
     private static readonly (string Theme, string Label)[] Themes = [("system", "Система"), ("light", "Светлая"), ("dark", "Тёмная")];
     private ElementReference _profileToggle;
-    private bool _editing, _savingSetting;
+    private bool _savingSetting;
+    private enum Pane { Main, Profile, Update, Data }
+    private Pane _pane;
     private string? _backupStatus;
 
-    private void ToggleProfile()
+    private void Open(Pane pane)
     {
-        _editing = !_editing;
+        _pane = pane;
+        _confirmReset = false;
+        LoadFromProfile();
         _status = "";
     }
 
@@ -301,7 +322,7 @@
             NutritionEnabled = _nutritionEnabled,
             VisibleTodayMetrics = string.Join(",", metrics)
         }, ct);
-        _editing = false;
+        _pane = Pane.Main;
         _status = "Профиль сохранён.";
         await _profileToggle.FocusAsync();
     }
@@ -315,7 +336,6 @@
         {
             LoadFromProfile();
             _confirmReset = false;
-            _editing = false;
             _status = "";
         }
         _backupStatus = ok ? "Бэкап успешно восстановлен." : "Ошибка чтения JSON-бэкапа.";

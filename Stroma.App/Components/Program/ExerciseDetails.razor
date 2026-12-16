@@ -1,0 +1,101 @@
+@inject SportAppState State
+@using static Stroma.Core.TrainingProgression
+
+@{
+    ExerciseProgress progress = State.Training.ProgressFor(Item.Key);
+    ExercisePlan plan = SportAppState.WithTarget(State.PreviewTarget(Item), Override);
+    bool used = State.Training.Workouts.Any(w => w.ExerciseKeys.Contains(Item.Key));
+}
+<div class="sheet-backdrop wizard-layer">
+    <section class="sheet-card wizard" role="dialog" aria-modal="true" aria-label="@Item.Name">
+        <div class="wizard-head">
+            <div class="diary-heading">
+                <h2>@Item.Name</h2>
+                <button class="quiet" aria-label="Закрыть" data-dismiss @onclick="OnClose">×</button>
+            </div>
+        </div>
+        <div class="wizard-body">
+            <div class="diary-hero">
+                <small>@ExerciseGroup.Muscles(Item, State.CustomExercises)</small>
+                <strong>@TrainingTargetText.Plan(plan)</strong>
+                <small>@(plan.SessionOnly ? "Разовая цель · " : "")@(Item.PerDumbbell ? "За одну гантель · " : "")@(Item.RestSeconds > 0 ? $"Отдых {Item.RestSeconds} с" : "Без таймера")</small>
+            </div>
+            @if (!plan.IncreaseAllowed && !plan.SessionOnly)
+            {
+                <small class="muted">На время адаптации или разгрузки повышение нагрузки приостановлено.</small>
+            }
+            @if (Item.Mode == CYCLE && Item.RepsByStage is { } reps)
+            {
+                ExercisePlan first = NextCycleTarget(Item, progress with { Stage = reps.Count - 1 });
+                <strong>Цикл @progress.Cycle · ступень @(progress.Stage + 1) из @reps.Count</strong>
+                <div class="cycle-preview">
+                    @for (int i = 0; i < reps.Count; i++)
+                    {
+                        ExercisePlan target = Resolve(Item, progress with { Stage = i });
+                        <div class="@(progress.Stage == i ? "selected" : "")">
+                            <small>@(i + 1)</small>
+                            <span>@TrainingTargetText.Weight(target.Weight, Item.LoadUnit)</span>
+                            <strong>@target.Sets × @target.MinReps</strong>
+                        </div>
+                    }
+                </div>
+                <div class="wizard-target"><small>Следующий цикл</small><strong>@TrainingTargetText.Plan(first)</strong></div>
+            }
+            else if (Item.Mode == DOUBLE)
+            {
+                <p class="wizard-hint">Двойная прогрессия · когда все подходы достигнут @Item.MaxReps повторов, прибавка составит @TrainingTargetText.Weight(Item.Step, Item.LoadUnit).</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Item.Notes))
+            {
+                <p>@Item.Notes</p>
+            }
+            <details>
+                <summary>История упражнения</summary>
+                @{ bool any = false; }
+                @foreach (WorkoutDocument workout in State.History.Where(w => w.CompletedAt != null).OrderByDescending(w => w.StartedAt))
+                {
+                    @foreach (ExercisePlan past in workout.Plan.Exercises.Where(e => TrainingMigration.HistoryKey(workout, e, State.Training.LegacyKeys) == Item.Key))
+                    {
+                        List<SetInput> sets = workout.Sets.Where(s => s.ExerciseId == past.Id && !s.Warmup).ToList();
+                        if (sets.Count > 0)
+                        {
+                            any = true;
+                            <div class="diary-record">
+                                <strong>@workout.StartedAt.ToLocalTime().ToString("dd.MM.yyyy")</strong>
+                                <small>@string.Join(" · ", sets.Select(s => TrainingTargetText.Set(s, past.ProgressionMode, past.LoadUnit)))</small>
+                            </div>
+                        }
+                    }
+                }
+                @if (!any)
+                {
+                    <p class="muted">Пока нет рабочих подходов.</p>
+                }
+            </details>
+        </div>
+        <div class="wizard-foot wizard-line">
+            @if (CanDelete)
+            {
+                <ActionButton Class="quiet danger" Confirm="@(used ? "Удалить упражнение и его прогресс, убрать из шаблонов и удалить опустевшие шаблоны?" : "Удалить упражнение и его прогресс?")"
+                              OnClick="() => DeleteAsync(used, CancellationToken.None)">Удалить</ActionButton>
+            }
+            <button class="primary" @onclick="OnEdit">Настроить упражнение</button>
+        </div>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PoolExercise Item { get; set; } = default!;
+    [Parameter] public SessionTarget? Override { get; set; }
+    [Parameter] public bool CanDelete { get; set; }
+    [Parameter] public EventCallback OnEdit { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private async Task DeleteAsync(bool used, CancellationToken ct)
+    {
+        if (await State.DeleteExerciseAsync(Item.Key, used, ct))
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+}

@@ -1,0 +1,22 @@
+@inject SportAppState State
+
+<button class="template-choice @(Current ? "chosen" : "")" disabled="@(State.ActiveWorkout != null)" @onclick="Select">
+    <span><strong>@Template.Name</strong><small>@(Current ? "✓ Сегодня" : $"{Template.ExerciseKeys.Count} упр.")</small></span>
+    <small>@string.Join(" · ", Template.ExerciseKeys.Select(key => State.Training.Exercises.Find(e => e.Key == key)?.Name ?? "Нет в библиотеке"))</small>
+</button>
+
+@code {
+    [Parameter, EditorRequired] public WorkoutTemplate Template { get; set; } = default!;
+    private bool Current => State.TodayDraftTemplateId == Template.Id && State.TodayDraftKeys.SequenceEqual(Template.ExerciseKeys);
+
+    private void Select()
+    {
+        if (Current)
+        {
+            State.Section = "Сегодня";
+            State.Notify();
+            return;
+        }
+        State.SelectTodayTemplate(Template);
+    }
+}

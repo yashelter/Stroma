@@ -1,0 +1,91 @@
+.preferences h2, .history-month {
+  font-size: 1.14rem;
+  letter-spacing: -.02em;
+  margin: 1rem 0 .45rem;
+}
+.pref-item, .pref-switch, .history-item summary {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: .8rem;
+  padding: .7rem 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.pref-item small, .pref-switch small, .history-item small {
+  display: block;
+  margin-top: .18rem;
+  color: var(--muted);
+  font-size: .88rem;
+  font-weight: 400;
+}
+.pref-item + .pref-item, .pref-switch + .pref-switch, .history-item + .history-item {
+  border-top: 1px solid var(--line);
+}
+.pref-item::after, .history-item summary::after {
+  content: "";
+  width: .5rem;
+  height: .5rem;
+  flex: none;
+  margin: 0 .4rem 0 auto;
+  transform: rotate(45deg);
+  border: solid var(--accent-text);
+  border-width: 2px 2px 0 0;
+}
+.history-item[open] summary::after { transform: rotate(135deg); }
+.history-item summary::-webkit-details-marker { display: none; }
+.history-item summary { cursor: pointer; }
+.history-month::first-letter { text-transform: uppercase; }
+.history-item summary b, .pref-item svg {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  padding: 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  color: var(--accent-text);
+  background: var(--muted-surface);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.85;
+}
+.history-item summary b {
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 1.12rem;
+}
+.pref-knob {
+  flex: none;
+  margin-left: auto;
+  border-radius: 24px;
+  padding: 3px;
+  width: 44px;
+  background: var(--muted);
+}
+.pref-knob::before {
+  content: "";
+  display: block;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  background: white;
+}
+.pref-knob[aria-checked=true] { background: var(--accent); }
+.pref-knob[aria-checked=true]::before { transform: translateX(18px); }
+.preferences .settings-choice { margin-bottom: .7rem; }
+.progress-view > .panel { padding: .45rem 0; border: 0; box-shadow: none; }
+.progress-view .wizard-target { margin: 1rem 0; }
+.progress-view .settings-choice button { flex: 1 0 auto; padding: .35rem; }
+.progress-view .chart { max-height: 220px; }
+.profile-settings .wizard-body .checks label { display: flex; align-items: center; min-height: 42px; }
+.profile-settings .wizard-body .checks input { width: 21px; height: 21px; }
+.profile-settings .wizard-body .panel { margin: 0; }
+.profile-settings .wizard-body .actions button { flex: 1 1 100%; }

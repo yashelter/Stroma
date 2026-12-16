@@ -1,0 +1,25 @@
+<button class="diary-row" @onclick="OnSelect">
+    <span class="diary-symbol @(Done ? "done" : "")">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="@Icon" />
+        </svg>
+    </span>
+    <span><strong>@Plan.Name</strong><small>@(Missing ? "Задать стартовый вес" : TrainingTargetText.Plan(Plan))@(Plan.SessionOnly ? " · разово" : "")@(Plan.PerDumbbell ? " · за гантель" : "")</small></span>
+    <span aria-hidden="true">›</span>
+</button>
+
+@code {
+    [Parameter, EditorRequired] public ExercisePlan Plan { get; set; } = default!;
+    [Parameter] public bool Missing { get; set; }
+    [Parameter] public bool Done { get; set; }
+    [Parameter] public EventCallback OnSelect { get; set; }
+
+    private string Icon => Done ? "M4 13l5 5L20 6" : Plan.Name.ToLowerInvariant().Replace('ё', 'е') switch
+    {
+        string name when name.Contains("жим") && name.Contains("лежа") => "M3 15h15m-12 0v5m10-5v5M20 5v15M9 7h12M11 4v6m6-6v6",
+        string name when name.Contains("верхнего блока") => "M3 5h18M12 5v5m-8 3 4-3h8l4 3M12 14v7m-3-3 3 3 3-3",
+        string name when name.Contains("жим") => "M3 9v9h18V9M12 14V3m-4 4 4-4 4 4",
+        string name when name.Contains("тяга") => "M3 18h18M5 14l5-7 6 6h5M9 14h6m-2-2 2 2-2 2",
+        _ => "M2 9V15M5 6V18M5 12H19M19 6V18M22 9V15"
+    };
+}

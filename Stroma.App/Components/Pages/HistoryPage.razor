@@ -47,7 +47,7 @@
 }
 
 @{
-    List<WorkoutDocument> completed = State.History.Where(w => w.CompletedAt != null).ToList();
+    List<WorkoutDocument> completed = State.History.Where(w => w.CompletedAt != null).OrderByDescending(w => w.StartedAt).ToList();
 }
 
 @if (completed.Count == 0)
@@ -58,10 +58,23 @@
 }
 else
 {
-    @foreach (WorkoutDocument workout in completed)
+    <WorkoutWeek />
+    string? lastMonth = null;
+    foreach (WorkoutDocument workout in completed)
     {
-        <details class="panel" @key="workout.Id">
-            <summary>@workout.Plan.Name · @workout.StartedAt.LocalDateTime.ToString("dd.MM.yyyy")</summary>
+        DateTime date = workout.StartedAt.LocalDateTime;
+        string month = date.ToString("MMMM yyyy", Russian);
+        int minutes = Math.Max(0, (int)(workout.CompletedAt!.Value - workout.StartedAt).TotalMinutes);
+        if (month != lastMonth)
+        {
+            lastMonth = month;
+            <h2 class="history-month">@month</h2>
+        }
+        <details class="history-item" @key="workout.Id">
+            <summary>
+                <b aria-hidden="true">✓</b>
+                <span>@workout.Plan.Name<small>@date.ToString("d MMMM", Russian) · @minutes мин</small></span>
+            </summary>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;">
                 <div>
                     <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;">
@@ -106,6 +119,7 @@ else
 }
 
 @code {
+    private static readonly System.Globalization.CultureInfo Russian = System.Globalization.CultureInfo.GetCultureInfo("ru-RU");
     private WorkoutDocument? _editingWorkout;
     private SetInput? _editingSet;
     private bool _warmup, _pain, _technique;

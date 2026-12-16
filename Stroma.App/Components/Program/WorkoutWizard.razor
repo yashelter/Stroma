@@ -1,3 +1,4 @@
+@using static Stroma.App.Components.Program.ExerciseGroup
 @inject SportAppState State
 
 <div class="sheet-backdrop wizard-layer">
@@ -151,7 +152,7 @@
     [Parameter] public EventCallback OnClose { get; set; }
 
     private enum Page { Focus, Pick, Order, Review }
-    private const string ALL = "Все", UPPER = "Верх", LOWER = "Низ", PICKED = "Мои";
+    private const string PICKED = "Мои";
     private const string FULL = "Всё тело", CUSTOM = "Собрать самому";
     private const string TODAY = "Сегодня", TEMPLATE = "В шаблоны", BOTH = "В оба";
     private const int PRESET_SIZE = 4;
@@ -159,8 +160,6 @@
     private static readonly string[] Focuses = [FULL, UPPER, LOWER, CUSTOM];
     private static readonly string[] Filters = [ALL, PICKED, UPPER, LOWER];
     private static readonly string[] Destinations = [TODAY, TEMPLATE, BOTH];
-    private static readonly string[] LowerMuscles = ["ног", "бедр", "ягодиц", "квадрицеп", "икр", "голен"];
-    private static readonly string[] UpperMuscles = ["груд", "спин", "плеч", "дельт", "трицеп", "бицеп", "предплеч", "широчайш"];
     private Page _page;
     private string _name = "", _focus = "", _search = "", _filter = ALL, _destination = TODAY;
     private string? _notes, _error;
@@ -199,13 +198,8 @@
         }
     }
 
-    private string Muscles(PoolExercise item) => item.Muscles ?? ExerciseCatalog.Find(item.Name, State.CustomExercises, item.Key).Muscles;
-
-    private string Group(PoolExercise item)
-    {
-        string muscles = Muscles(item).ToLowerInvariant();
-        return LowerMuscles.Any(muscles.Contains) ? LOWER : UpperMuscles.Any(muscles.Contains) ? UPPER : ALL;
-    }
+    private string Muscles(PoolExercise item) => ExerciseGroup.Muscles(item, State.CustomExercises);
+    private string Group(PoolExercise item) => ExerciseGroup.Group(Muscles(item));
 
     private IEnumerable<PoolExercise> Candidates => State.Training.Exercises.Where(e =>
         (_filter == ALL || (_filter == PICKED ? _keys.Contains(e.Key) : Group(e) == _filter)) &&

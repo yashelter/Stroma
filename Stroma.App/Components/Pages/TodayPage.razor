@@ -1,7 +1,100 @@
 @inject SportAppState State
 
-<p class="eyebrow">@DateTime.Now.ToString("dd MMMM yyyy")</p>
-<h1>Сегодня</h1>
+@using System.Globalization
+@{
+    DateTime today = DateTime.Today;
+    WorkoutDocument? active = State.ActiveWorkout;
+    List<ExercisePlan> targets = active?.Plan.Exercises ?? State.TodayDraftKeys
+        .Select(key => State.Training.Exercises.Find(e => e.Key == key)).OfType<PoolExercise>()
+        .Select(e => SportAppState.WithTarget(State.PreviewTarget(e), State.TodayTargets.GetValueOrDefault(e.Key))).ToList();
+}
+
+<div class="diary-heading">
+    <h1>Сегодня</h1>
+    <button class="diary-link" @onclick='() => Go("История")'>@today.ToString("d MMMM · ddd", Russian)</button>
+</div>
+<WorkoutWeek />
+
+@if (targets.Count > 0)
+{
+    <div class="diary-hero">
+        <small>@(active == null ? "План на сегодня" : "В процессе")</small>
+        <strong>@(active?.Plan.Name ?? State.TodayDraftName)</strong>
+        <small>@targets.Count упр. · @(active != null ? $"{active.Sets.Count(s => !s.Warmup)} из " : "")@targets.Sum(e => e.Sets) подх.</small>
+    </div>
+    <div class="diary-heading">
+        <h2>Упражнения</h2>
+        @if (active == null)
+        {
+            <button class="diary-link" @onclick="() => _wizard = true">Изменить состав</button>
+        }
+    </div>
+    @for (int i = 0; i < targets.Count; i++)
+    {
+        int index = i;
+        ExercisePlan plan = targets[index];
+        PoolExercise? exercise = State.Training.Exercises.Find(e => e.Key == plan.CanonicalKey);
+        bool done = active != null && active.Sets.Count(s => !s.Warmup && s.ExerciseId == plan.Id) >= plan.Sets;
+        <ExerciseLine Plan="plan" Done="done" Missing="@(active == null && exercise != null && SportAppState.NeedsStartingWeight(exercise))"
+                      OnSelect="() => OpenExercise(index, exercise)" />
+    }
+    @if (_error != null)
+    {
+        <p role="alert">@_error</p>
+    }
+    <button class="primary wide diary-start" disabled="@_starting" @onclick="StartAsync">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16l13-8Z"/></svg>
+        @(active == null ? "Начать тренировку" : "Продолжить тренировку")
+    </button>
+    @if (active == null)
+    {
+        <div class="diary-heading">
+            <button class="diary-link" @onclick='() => Go("Шаблоны")'>Сменить план</button>
+            <ActionButton Class="diary-link" Confirm="Убрать план на сегодня вместе с разовыми целями?" OnClick="() => State.SelectTodayTemplate(null)">Очистить план</ActionButton>
+        </div>
+    }
+}
+else
+{
+    <div class="diary-hero">
+        <small>План на сегодня</small>
+        <strong>Что тренируем?</strong>
+        <small>Соберите занятие по шагам</small>
+    </div>
+    <button class="primary wide diary-start" @onclick="() => _wizard = true">＋ Создать тренировку</button>
+    @if (State.Training.Workouts.Count > 0)
+    {
+        <div class="diary-heading">
+            <h2>Из шаблона</h2>
+            <button class="diary-link" @onclick='() => Go("Шаблоны")'>Все шаблоны</button>
+        </div>
+        @foreach (WorkoutTemplate template in State.Training.Workouts.Take(PREVIEW_COUNT))
+        {
+            <TemplateChoice Template="template" />
+        }
+    }
+    else if (State.Training.Exercises.Count == 0)
+    {
+        <ActionButton Class="wide" OnClick="() => State.CreateStarterProgramAsync()">Загрузить шаблоны Stroma</ActionButton>
+        <button class="wide diary-link" @onclick='() => Go("Упражнения")'>Открыть упражнения</button>
+    }
+}
+
+@if (_wizard)
+{
+    <WorkoutWizard Today="true" OnClose="CloseWizard" />
+}
+@if (_item != null)
+{
+    @if (_edit)
+    {
+        <ExerciseWizard Original="_item" OnCancel="() => _item = null" OnSaved="Saved" />
+    }
+    else
+    {
+        <ExerciseDetails Item="_item" Override="State.TodayTargets.GetValueOrDefault(_item.Key)" OnEdit="() => _edit = true" OnClose="() => _item = null" />
+    }
+}
 
 @if (State.Profile.AdaptationWeek is not (>= 1 and <= 4))
 {
@@ -53,68 +146,6 @@ else
         2 or 3 => "До двух рабочих подходов.",
         _ => "Полный объём без повышения нагрузки."
     })</p>
-}
-
-@if (State.ActiveWorkout != null)
-{
-    <div class="panel">
-        <h2>@State.ActiveWorkout.Plan.Name</h2>
-        <p>Записано подходов: @State.ActiveWorkout.Sets.Count</p>
-        <button class="primary" @onclick='() => { State.Section = "Тренировка"; State.Notify(); }'>Продолжить</button>
-    </div>
-}
-else if (State.Training.Exercises.Count == 0)
-{
-    <div class="panel">
-        <h2>Пул упражнений пуст</h2>
-        <div class="actions">
-            <button class="primary" @onclick='() => { State.Section = "Упражнения"; State.Notify(); }'>Открыть упражнения</button>
-            <ActionButton OnClick="() => State.CreateStarterProgramAsync()">Загрузить шаблоны Stroma</ActionButton>
-        </div>
-    </div>
-}
-else
-{
-    <div class="panel">
-        <h2>Состав тренировки</h2>
-        @if (State.Training.Workouts.Count > 0)
-        {
-            <label>Шаблон
-                <select value="@State.TodayDraftTemplateId" @onchange="SelectTemplate">
-                    <option value="">Своя тренировка</option>
-                    @foreach (WorkoutTemplate workout in State.Training.Workouts)
-                    {
-                        <option value="@workout.Id">@workout.Name</option>
-                    }
-                </select>
-            </label>
-        }
-        @if (_keys.Count > 0)
-        {
-            <h3>@_name</h3>
-            @foreach (string key in _keys)
-            {
-                @if (State.Training.Exercises.Find(e => e.Key == key) is PoolExercise exercise)
-                {
-                    ExercisePlan plan = SportAppState.WithTarget(State.PreviewTarget(exercise), State.TodayTargets.GetValueOrDefault(key));
-                    <p>@exercise.Name <small class="muted">@(SportAppState.NeedsStartingWeight(exercise) ? "Нужен стартовый вес" : TrainingTargetText.Plan(plan))@(plan.SessionOnly ? " · разово" : "")</small></p>
-                }
-            }
-        }
-        <button class="@(_keys.Count == 0 ? "primary" : "")" @onclick="() => _wizard = true">@(_keys.Count == 0 ? "Создать тренировку" : "Изменить состав и цели")</button>
-        @if (_wizard)
-        {
-            <WorkoutWizard Today="true" OnClose="CloseWizard" />
-        }
-        @if (!string.IsNullOrEmpty(_error))
-        {
-            <p role="alert">@_error</p>
-        }
-        @if (_keys.Count > 0)
-        {
-            <button class="primary" disabled="@_starting" @onclick="StartAsync">Начать тренировку</button>
-        }
-    </div>
 }
 
 @if (HasVisibleMetrics)
@@ -177,9 +208,10 @@ else
 @code {
     private int _weeks = 5;
     private decimal _setsFactor = 0.5m, _weightFactor = 0.82m;
-    private List<string> _keys { get => State.TodayDraftKeys; set => State.TodayDraftKeys = value; }
-    private WorkoutTemplate? _template;
-    private string _name { get => State.TodayDraftName; set => State.TodayDraftName = value; }
+    private const int PREVIEW_COUNT = 3;
+    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
+    private PoolExercise? _item;
+    private bool _edit;
     private string? _error;
     private DateTime? _scheduleDate;
     private bool _showAnalysis;
@@ -187,7 +219,6 @@ else
 
     protected override void OnInitialized()
     {
-        _template = State.Training.Workouts.Find(w => w.Id == State.TodayDraftTemplateId);
         _scheduleDate = State.Profile.NextWorkoutDate;
     }
 
@@ -220,21 +251,39 @@ else
     {
         _wizard = false;
         _error = null;
-        _template = State.Training.Workouts.Find(w => w.Id == State.TodayDraftTemplateId);
     }
 
-    private void SelectTemplate(ChangeEventArgs args)
+    private void Go(string section)
     {
-        State.TodayTargets.Clear();
-        _template = Guid.TryParse(args.Value?.ToString(), out Guid id) ? State.Training.Workouts.Find(w => w.Id == id) : null;
-        State.TodayDraftTemplateId = _template?.Id;
-        _keys = _template?.ExerciseKeys.ToList() ?? new();
-        _name = _template?.Name ?? "Своя тренировка";
+        State.Section = section;
+        State.Notify();
+    }
+
+    private void OpenExercise(int index, PoolExercise? exercise)
+    {
+        if (State.ActiveWorkout != null)
+        {
+            State.ActiveExerciseIndex = index;
+            Go("Тренировка");
+            return;
+        }
+        _item = exercise;
+        _edit = exercise != null && SportAppState.NeedsStartingWeight(exercise);
+    }
+
+    private void Saved(PoolExercise exercise)
+    {
+        _item = null;
         _error = null;
     }
 
     private async Task StartAsync()
     {
+        if (State.ActiveWorkout != null)
+        {
+            Go("Тренировка");
+            return;
+        }
         if (_starting)
         {
             return;
@@ -242,7 +291,8 @@ else
         _starting = true;
         try
         {
-            _error = await State.StartWorkoutAsync(_name, _keys, _template);
+            WorkoutTemplate? template = State.Training.Workouts.Find(w => w.Id == State.TodayDraftTemplateId);
+            _error = await State.StartWorkoutAsync(State.TodayDraftName, State.TodayDraftKeys, template);
         }
         finally
         {

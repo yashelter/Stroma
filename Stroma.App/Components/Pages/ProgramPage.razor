@@ -1,11 +1,13 @@
 @inject SportAppState State
 
-<h1>Шаблоны тренировок</h1>
-
-<div class="actions">
-    <button class="primary" @onclick="() => Edit(null)">Новый шаблон</button>
-    <button @onclick="() => _showImport = true">Импорт шаблонов</button>
+<div class="diary-heading">
+    <h1>Шаблоны</h1>
+    <button class="diary-link" @onclick="() => _showImport = true">Импорт</button>
 </div>
+@if (State.Training.Workouts.Count > 0)
+{
+    <p class="muted">@(State.ActiveWorkout == null ? "Выберите тренировку на сегодня" : "Выбрать план можно после завершения тренировки")</p>
+}
 
 @if (_draft != null)
 {
@@ -18,11 +20,10 @@
 }
 @foreach (WorkoutTemplate template in State.Training.Workouts)
 {
-    <div class="panel" @key="template.Id">
-        <h2>@template.Name</h2>
-        <p>@string.Join(" · ", template.ExerciseKeys.Select(key => State.Training.Exercises.Find(e => e.Key == key)?.Name ?? key))</p>
-        <div class="actions">
-            <button class="small" @onclick="() => Edit(template)">Редактировать</button>
+    <div class="template-wrap" @key="template.Id">
+        <TemplateChoice Template="template" />
+        <div class="diary-heading">
+            <button class="diary-link" @onclick="() => Edit(template)">Редактировать</button>
             @if (_removeId == template.Id)
             {
                 <ActionButton Class="small danger" OnClick="() => DeleteAsync(template.Id)">Подтвердить удаление</ActionButton>
@@ -30,11 +31,13 @@
             }
             else
             {
-                <button class="small" @onclick="() => _removeId = template.Id">Удалить</button>
+                <button class="quiet muted" @onclick="() => _removeId = template.Id">Удалить</button>
             }
         </div>
     </div>
 }
+
+<button class="primary wide diary-start" @onclick="() => Edit(null)">＋ Новый шаблон</button>
 
 @if (_showImport)
 {

@@ -364,6 +364,10 @@
             _error = State.StatusMessage;
             return;
         }
+        if (Original != null && !TrainingImport.SameSettings(Original, exercise))
+        {
+            State.TodayTargets.Remove(exercise.Key);
+        }
         await OnSaved.InvokeAsync(exercise);
     }
 }

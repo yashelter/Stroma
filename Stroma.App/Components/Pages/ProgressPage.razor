@@ -6,10 +6,18 @@
 </button>
 <h1>Прогресс</h1>
 
+<div class="progress-view">
+<div class="settings-choice" role="group" aria-label="Раздел прогресса">
+    @foreach (string tab in Sections)
+    {
+        <button class="@(_tab == tab ? "selected" : "")" aria-pressed="@(_tab == tab ? "true" : "false")" @onclick="() => _tab = tab">@tab</button>
+    }
+</div>
+
 <div class="panel">
     <div class="inline-row" style="justify-content:space-between;">
         <label class="inline-row" style="flex:1 1 180px;">
-            <span>Период:</span>
+            <span>Период</span>
             <select style="flex:1;min-width:130px;" @bind="_period">
                 <option value="week">Неделя</option>
                 <option value="month">Месяц</option>
@@ -20,7 +28,7 @@
                 <option value="custom">Произвольный</option>
             </select>
         </label>
-        <button class="primary small" @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
+        <button class="small quiet" @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
     </div>
 
     @if (_period == "custom")
@@ -36,48 +44,51 @@
     }
 </div>
 
-<div class="metrics-grid">
-    <div class="metric-box">
-        <small>Тренировок</small>
-        <strong>@PeriodWorkouts.Count</strong>
-    </div>
-    <div class="metric-box">
-        <small>Тоннаж</small>
-        <strong>@PeriodWorkouts.Sum(w => ProgressAnalytics.WorkingVolume(w, State.Profile.Units)).ToString("0") @TrainingTargetText.Unit(State.Profile.Units)</strong>
-    </div>
-    <div class="metric-box">
-        <small>WHtR (талия/рост)</small>
-        <strong>@(CurrentWhtr?.ToString("0.00") ?? "—")</strong>
-    </div>
-</div>
-
-<div class="panel">
-    <h2>Календарь посещений</h2>
-    <div class="calendar">
-        <small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small>Сб</small><small>Вс</small>
-        @{ List<DateTime> days = CalendarDays(); }
-        @for (int i = 0; days.Count > 0 && i < ((int)days[0].DayOfWeek + 6) % 7; i++)
+@if (_tab == WEIGHT)
+{
+    <div class="panel">
+        <label>Упражнение
+            <select @bind="_exerciseKey">
+                <option value="">Выберите упражнение</option>
+                @foreach ((string key, string name) in ExerciseOptions())
+                {
+                    <option value="@key">@name</option>
+                }
+            </select>
+        </label>
+        @if (!string.IsNullOrWhiteSpace(_exerciseKey))
         {
-            <span></span>
+            List<ChartPoint> points = ExerciseSeries("weight");
+            if (points.Count > 0)
+            {
+                <div class="wizard-target">
+                    <small>Последний рабочий вес · @(points[^1].At.LocalDateTime.ToString("dd.MM"))</small>
+                    <strong>@(points[^1].Value.ToString("0.##")) @TrainingTargetText.Unit(State.Profile.Units)</strong>
+                </div>
+            }
+            <SeriesChart Title="@($"Рабочий вес, {TrainingTargetText.Unit(State.Profile.Units)}")" Values="points" />
+            <details>
+                <summary>Объём и оценка 1ПМ</summary>
+                <SeriesChart Title="Объём" Values='ExerciseSeries("volume")' />
+                <SeriesChart Title="Оценка 1ПМ (расчётная)" Values="ProgressAnalytics.EstimatedOneRepMax(State.History, _exerciseKey, PeriodStart, PeriodEnd, byKey: true, unit: State.Profile.Units, legacyKeys: State.Training.LegacyKeys)" />
+            </details>
         }
-        @foreach (DateTime d in days)
+        else
         {
-            int count = State.History.Count(w => w.CompletedAt != null && w.StartedAt.ToLocalTime().Date == d);
-            <button @onclick="() => _day = d" class="@(count > 0 ? "attended" : "")" title="@d.ToString("dd.MM.yyyy"): @count">@d.Day</button>
+            <p class="muted">После первой тренировки здесь появится график веса.</p>
         }
     </div>
-    @if (_day is DateTime day && days.Contains(day))
-    {
-        <p>@day.ToString("dd.MM.yyyy") · @string.Join(", ", PeriodWorkouts.Where(w => w.StartedAt.LocalDateTime.Date == day).Select(w => w.Plan.Name).DefaultIfEmpty("Нет тренировок"))</p>
-    }
-</div>
-
-<div class="panel">
-    <h2>Недельный рабочий объём</h2>
-    <WeeklyVolumeChart Unit="@State.Profile.Units" Values="ProgressAnalytics.WeeklyWorkingVolume(State.History, PeriodStart, PeriodEnd, State.Profile.Units)" />
-</div>
-
-@{
+    <button class="pref-item" @onclick='() => { State.Section = "История"; State.Notify(); }'>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v15H4ZM8 3v6m8-6v6M4 11h16m-11 5 2 2 4-4"/></svg>
+        История тренировок
+    </button>
+    <button class="pref-item" @onclick="() => _tab = BODY">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a4 4 0 1 0 .1 0M4 21a8 7 0 0 1 16 0"/></svg>
+        Тело и замеры
+    </button>
+}
+else if (_tab == SETS)
+{
     IReadOnlyList<WeeklyMuscleVolumeStat> muscles = ProgressAnalytics.WeeklyAverageMuscleDistribution(State.History, PeriodStart, PeriodEnd, State.CustomExercises);
     DateTime effectiveStart = _period == "all"
         ? (PeriodWorkouts.Count > 0 ? PeriodWorkouts.Min(w => w.StartedAt.ToLocalTime().Date) : PeriodEnd)
@@ -90,7 +101,6 @@
     double maxMuscle = showWeekly
         ? Math.Max(20.0, muscles.Select(m => (double)(m.DirectSetsPerWeek + m.IndirectSetsPerWeek)).DefaultIfEmpty(20.0).Max())
         : Math.Max(1.0, muscles.Select(m => (double)(m.TotalDirectSets + m.TotalIndirectSets)).DefaultIfEmpty(1.0).Max());
-}
 <div class="panel">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;">
         <h2 style="margin:0;">Подходы по мышечным группам</h2>
@@ -159,26 +169,51 @@
         }
     }
 </div>
-
 <div class="panel">
-    <h2>Прогресс упражнения</h2>
-    <label>Упражнение
-        <select @bind="_exerciseKey">
-            <option value="">Выберите упражнение</option>
-            @foreach ((string key, string name) in ExerciseOptions())
-            {
-                <option value="@key">@name</option>
-            }
-        </select>
-    </label>
-    @if (!string.IsNullOrWhiteSpace(_exerciseKey))
-    {
-        <SeriesChart Title="@($"Рабочий вес, {TrainingTargetText.Unit(State.Profile.Units)}")" Values='ExerciseSeries("weight")' />
-        <SeriesChart Title="Объём" Values='ExerciseSeries("volume")' />
-        <SeriesChart Title="Оценка 1ПМ (расчётная)" Values="ProgressAnalytics.EstimatedOneRepMax(State.History, _exerciseKey, PeriodStart, PeriodEnd, byKey: true, unit: State.Profile.Units, legacyKeys: State.Training.LegacyKeys)" />
-    }
+    <h2>Недельный рабочий объём</h2>
+    <WeeklyVolumeChart Unit="@State.Profile.Units" Values="ProgressAnalytics.WeeklyWorkingVolume(State.History, PeriodStart, PeriodEnd, State.Profile.Units)" />
+</div>
+}
+else if (_tab == VISITS)
+{
+<div class="metrics-grid">
+    <div class="metric-box">
+        <small>Тренировок</small>
+        <strong>@PeriodWorkouts.Count</strong>
+    </div>
+    <div class="metric-box">
+        <small>Тоннаж</small>
+        <strong>@PeriodWorkouts.Sum(w => ProgressAnalytics.WorkingVolume(w, State.Profile.Units)).ToString("0") @TrainingTargetText.Unit(State.Profile.Units)</strong>
+    </div>
+    <div class="metric-box">
+        <small>WHtR (талия/рост)</small>
+        <strong>@(CurrentWhtr?.ToString("0.00") ?? "—")</strong>
+    </div>
 </div>
 
+<div class="panel">
+    <h2>Календарь посещений</h2>
+    <div class="calendar">
+        <small>Пн</small><small>Вт</small><small>Ср</small><small>Чт</small><small>Пт</small><small>Сб</small><small>Вс</small>
+        @{ List<DateTime> days = CalendarDays(); }
+        @for (int i = 0; days.Count > 0 && i < ((int)days[0].DayOfWeek + 6) % 7; i++)
+        {
+            <span></span>
+        }
+        @foreach (DateTime d in days)
+        {
+            int count = State.History.Count(w => w.CompletedAt != null && w.StartedAt.ToLocalTime().Date == d);
+            <button @onclick="() => _day = d" class="@(count > 0 ? "attended" : "")" title="@d.ToString("dd.MM.yyyy"): @count">@d.Day</button>
+        }
+    </div>
+    @if (_day is DateTime day && days.Contains(day))
+    {
+        <p>@day.ToString("dd.MM.yyyy") · @string.Join(", ", PeriodWorkouts.Where(w => w.StartedAt.LocalDateTime.Date == day).Select(w => w.Plan.Name).DefaultIfEmpty("Нет тренировок"))</p>
+    }
+</div>
+}
+else
+{
 <div class="panel">
     <h2>Тело и замеры</h2>
     <SeriesChart Title="@($"Масса тела, {TrainingTargetText.Unit(State.Profile.Units)}")" Values="ProgressAnalytics.Measurements(State.Measurements, true, PeriodStart, PeriodEnd, State.Profile.Units)" />
@@ -273,9 +308,22 @@
     </div>
 }
 
+}
+</div>
+
 <ChatGptAnalysisModal Visible="_showAnalysis" OnClose="() => _showAnalysis = false" />
 
 @code {
+    private const string WEIGHT = "Вес", SETS = "Подходы", VISITS = "Календарь", BODY = "Тело";
+    private static readonly string[] Sections = [WEIGHT, SETS, VISITS, BODY];
+    private string _tab = WEIGHT;
+
+    protected override void OnInitialized()
+    {
+        _exerciseKey = State.History.Where(w => w.CompletedAt != null).OrderByDescending(w => w.StartedAt)
+            .SelectMany(w => w.Plan.Exercises.Where(e => w.Sets.Any(s => !s.Warmup && s.ExerciseId == e.Id))
+                .Select(e => TrainingMigration.HistoryKey(w, e, State.Training.LegacyKeys))).FirstOrDefault() ?? "";
+    }
     private string? _measurementError, _nutritionError;
     private DateTime? _day;
     private string _period = "month", _exerciseKey = "", _wellbeing = "";

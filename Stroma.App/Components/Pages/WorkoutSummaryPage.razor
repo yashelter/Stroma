@@ -13,11 +13,21 @@
     decimal? prevVolume = prevSame != null ? ProgressAnalytics.WorkingVolume(prevSame, State.Profile.Units) : null;
 }
 
-<p class="eyebrow">ТРЕНИРОВКА СОХРАНЕНА</p>
-<h1>Итоги</h1>
+<div class="session-summary">
+    <span class="badge ok">✓ Тренировка сохранена</span>
+    <h1>@workout.Plan.Name</h1>
+    <div class="workout-target">
+        <small>Рабочий объём</small>
+        <strong>@volume.ToString("N1") @TrainingTargetText.Unit(State.Profile.Units)</strong>
+        <span>@durationMin мин · рабочих подходов @workingSets</span>
+        @if (prevVolume.HasValue)
+        {
+            decimal diff = volume - prevVolume.Value;
+            <small>К прошлому разу @(diff >= 0 ? "+" : "")@diff.ToString("0.#") @TrainingTargetText.Unit(State.Profile.Units)</small>
+        }
+    </div>
 
-<div class="panel">
-    <h2>Рекомендации на следующий раз</h2>
+    <h2>На следующей тренировке</h2>
     @if (workout.IsDeload)
     {
         <p class="badge" style="margin-bottom:.45rem;">Разгрузочная неделя (делоуд): рабочие веса сохранены на уровне до разгрузки, повышение нагрузки отключено.</p>
@@ -26,7 +36,7 @@
     {
         <p role="alert">Не удалось применить рекомендацию. Проверьте текущую цель упражнения.</p>
     }
-    <p class="muted">Принятая цель появится при следующем выборе этого упражнения.</p>
+
 
     @foreach (ExercisePlan item in workout.Plan.Exercises)
     {
@@ -43,7 +53,7 @@
         (Recommendation rec, ExerciseProgress? next) = State.Recommend(workout, item);
         bool applied = workout.AcceptedRecommendations?.ContainsKey(item.Id) == true;
 
-        <div class="list-row" style="padding:.75rem 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;">
+        <div class="summary-row">
             <div>
                 <strong>@item.Name</strong>
                 @if (item.IncreaseAllowed && !workout.IsDeload)
@@ -54,7 +64,7 @@
                 {
                     <span class="badge warn" style="margin-left:.3rem;">Плато</span>
                 }
-                <div class="muted" style="font-size:.85rem;">@rec.Reason</div>
+                <small class="muted">@rec.Reason</small>
             </div>
             <div>
                 @if (applied)
@@ -74,28 +84,7 @@
     }
 </div>
 
-<div class="metrics-grid">
-    <div class="metric-box">
-        <small>Длительность</small>
-        <strong>@durationMin мин</strong>
-    </div>
-    <div class="metric-box">
-        <small>Рабочих подходов</small>
-        <strong>@workingSets</strong>
-    </div>
-    <div class="metric-box">
-        <small>Тоннаж</small>
-        <strong>@volume.ToString("0.#") @TrainingTargetText.Unit(State.Profile.Units)</strong>
-    </div>
-    @if (prevVolume.HasValue)
-    {
-        decimal diff = volume - prevVolume.Value;
-        <div class="metric-box">
-            <small>К прошлому разу</small>
-            <strong>@(diff >= 0 ? "+" : "")@diff.ToString("0.#") @TrainingTargetText.Unit(State.Profile.Units)</strong>
-        </div>
-    }
-</div>
+
 
 @if (State.Profile.AdaptationWeek.HasValue)
 {
@@ -138,19 +127,23 @@ else if (State.Training.Mesocycle is { } meso)
     </div>
 }
 
-<div class="panel">
-    <label>Комментарий к тренировке
-        <textarea rows="2" @bind="_notes" placeholder="Как прошло занятие, самочувствие..."></textarea>
+<details class="panel">
+    <summary>Комментарий к тренировке</summary>
+    <label>
+        <textarea aria-label="Комментарий к тренировке" rows="2" @bind="_notes" placeholder="Как прошло занятие, самочувствие..."></textarea>
     </label>
-    <p role="status">@_feedback</p>
     <ActionButton Class="small" OnClick="SaveNotesAsync">Сохранить комментарий</ActionButton>
-</div>
+</details>
+@if (!string.IsNullOrEmpty(_feedback))
+{
+    <p role="status">@_feedback</p>
+}
 
 <div class="actions">
-    <button class="primary" @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
+    <button @onclick="() => _showAnalysis = true">Анализ в ChatGPT</button>
     <button @onclick='() => { State.Section = "История"; State.Notify(); }'>Редактировать в истории</button>
-    <button @onclick='() => { State.Section = "Сегодня"; State.Notify(); }'>Готово</button>
 </div>
+<button class="primary wide summary-done" @onclick='() => { State.Section = "Сегодня"; State.Notify(); }'>Готово</button>
 
 <ChatGptAnalysisModal Visible="_showAnalysis" FocusWorkout="workout" OnClose="() => _showAnalysis = false" />
 

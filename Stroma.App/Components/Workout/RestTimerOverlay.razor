@@ -9,21 +9,25 @@
             <div>@Saved</div>
         </div>
 
-        <div class="rest-clock">
-            <p class="eyebrow">@(Timer.IsPaused ? "Пауза" : "Отдых")</p>
-            <strong role="timer">@Timer.FormattedRemaining</strong>
+        <div class="rest-clock" style="--rest-left:@(Percent)%">
+            <div class="rest-face">
+                <p class="eyebrow">@(Timer.IsPaused ? "Пауза" : "Отдых")</p>
+                <strong role="timer">@Timer.FormattedRemaining</strong>
+
+                @if (Timer.IsPaused)
+                {
+                    <button @onclick="Timer.Resume">Продолжить</button>
+                }
+                else
+                {
+                    <button @onclick="Timer.Pause">Пауза</button>
+                }
+            </div>
         </div>
         <div class="rest-controls">
-            <button @onclick="() => Timer.AddSeconds(15)">+15 с</button>
-            @if (Timer.IsPaused)
-            {
-                <button @onclick="Timer.Resume">Продолжить</button>
-            }
-            else
-            {
-                <button @onclick="Timer.Pause">Пауза</button>
-            }
-            <button @onclick="() => Timer.AddSeconds(30)">+30 с</button>
+            <button @onclick="() => AdjustAsync(-STEP)">−@STEP с</button>
+            <button @onclick="() => AdjustAsync(STEP)">+@STEP с</button>
+            <button @onclick="() => AdjustAsync(2 * STEP)">+@(2 * STEP) с</button>
         </div>
 
         @if (Next != null)
@@ -79,8 +83,24 @@
     [Parameter] public EventCallback OnFinish { get; set; }
     [Parameter] public EventCallback OnSkipped { get; set; }
 
+    private const int STEP = 15;
+    private int _total;
+    private int Percent => (int)Math.Clamp(100d * Timer.RemainingSeconds / Math.Max(1, _total), 0, 100);
+
+    private Task AdjustAsync(int seconds)
+    {
+        if (Timer.RemainingSeconds + seconds <= 0)
+        {
+            return OnSkipped.InvokeAsync();
+        }
+        _total += seconds;
+        Timer.AddSeconds(seconds);
+        return Task.CompletedTask;
+    }
+
     protected override void OnInitialized()
     {
+        _total = Math.Max(Previous.RestSeconds, Timer.RemainingSeconds);
         Timer.Changed += OnTick;
     }
 

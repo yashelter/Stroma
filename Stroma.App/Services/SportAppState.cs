@@ -43,6 +43,16 @@ public sealed class SportAppState : IDisposable
     public Guid? TodayDraftTemplateId { get; set; }
     public Dictionary<string, SessionTarget> TodayTargets { get; set; } = new();
 
+    public void SelectTodayTemplate(WorkoutTemplate? template)
+    {
+        TodayTargets.Clear();
+        TodayDraftTemplateId = template?.Id;
+        TodayDraftKeys = template?.ExerciseKeys.ToList() ?? new List<string>();
+        TodayDraftName = template?.Name ?? DEFAULT_WORKOUT_NAME;
+        Section = "Сегодня";
+        Notify();
+    }
+
     private readonly Dictionary<Guid, SetDraft> _drafts = new();
 
     public SetDraft DraftFor(ExercisePlan exercise)

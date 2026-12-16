@@ -31,7 +31,7 @@
             }
         }
 
-        @if (State.ActiveWorkout != null)
+        @if (State.ActiveWorkout != null && State.Section != "Сегодня")
         {
             <div class="resume-bar">
                 <span>Активная тренировка: <strong>@State.ActiveWorkout.Plan.Name</strong> (@State.ActiveWorkout.Sets.Count подх.)</span>
