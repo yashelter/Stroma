@@ -15,8 +15,8 @@
 
         <ApplicationTitle>STROMA</ApplicationTitle>
         <ApplicationId>com.stroma.diary</ApplicationId>
-        <ApplicationDisplayVersion>1.9.0</ApplicationDisplayVersion>
-        <ApplicationVersion>10900</ApplicationVersion>
+        <ApplicationDisplayVersion>1.9.1</ApplicationDisplayVersion>
+        <ApplicationVersion>10901</ApplicationVersion>
         <WindowsPackageType>None</WindowsPackageType>
 
         <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">26.0</SupportedOSPlatformVersion>
@@ -26,7 +26,6 @@
 
     <ItemGroup>
         <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\portrait.jpg" ForegroundScale="0.85" Color="#FFFFFF" />
-        <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#112952" BaseSize="128,128" />
         <MauiImage Include="Resources\Images\*" />
         <MauiFont Include="Resources\Fonts\*" />
         <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />

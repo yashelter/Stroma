@@ -5,7 +5,7 @@ using AndroidX.Core.View;
 
 namespace Stroma.App;
 
-[Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, WindowSoftInputMode = global::Android.Views.SoftInput.AdjustResize, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
+[Activity(Theme = "@style/StromaTheme", MainLauncher = true, WindowSoftInputMode = global::Android.Views.SoftInput.AdjustResize, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity
 {
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -25,7 +25,7 @@ public class MainActivity : MauiAppCompatActivity
         {
             controller.AppearanceLightStatusBars = light;
             controller.AppearanceLightNavigationBars = light;
-            window.DecorView.SetBackgroundColor(global::Android.Graphics.Color.ParseColor(light ? "#f0f4fb" : "#0e1728"));
+            window.DecorView.SetBackgroundColor(global::Android.Graphics.Color.ParseColor(light ? "#ffffff" : "#141c2b"));
         }
     }
 

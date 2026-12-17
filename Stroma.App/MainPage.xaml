@@ -3,9 +3,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:local="clr-namespace:Stroma.App"
              xmlns:components="clr-namespace:Stroma.App.Components"
-             x:Class="Stroma.App.MainPage">
+             x:Class="Stroma.App.MainPage"
+             BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#141C2B}">
 
-    <BlazorWebView x:Name="blazorWebView" HostPage="wwwroot/index.html">
+    <BlazorWebView x:Name="blazorWebView" HostPage="wwwroot/index.html" BackgroundColor="Transparent">
         <BlazorWebView.RootComponents>
             <RootComponent Selector="#app" ComponentType="{x:Type components:Routes}" />
         </BlazorWebView.RootComponents>
