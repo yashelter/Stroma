@@ -123,3 +123,7 @@ input.diary-search[type=search] { margin-top: .8rem; padding: .85rem; border: 0;
   .diary-row { padding-block: .35rem; }
   .diary-start { margin-top: .55rem; }
 }
+
+.exercise-entry { display: flex; align-items: center; gap: .5rem; }
+.exercise-entry .diary-row { flex: 1; min-width: 0; }
+.exercise-entry .quiet { white-space: nowrap; min-height: 44px; }

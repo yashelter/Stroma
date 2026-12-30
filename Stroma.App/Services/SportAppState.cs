@@ -66,6 +66,10 @@ public sealed class SportAppState : IDisposable
         return draft;
     }
 
+    public static int RemainingSets(WorkoutDocument workout) =>
+        workout.Plan.Exercises.Where(e => workout.SkippedExerciseIds?.Contains(e.Id) != true)
+            .Sum(e => Math.Max(0, e.Sets - workout.Sets.Count(s => !s.Warmup && s.ExerciseId == e.Id)));
+
     public int NextExerciseIndex()
     {
         if (ActiveWorkout is not WorkoutDocument workout)
@@ -97,7 +101,7 @@ public sealed class SportAppState : IDisposable
         SetDraft initial = new(plan, workout.Sets.LastOrDefault(s => s.ExerciseId == exerciseId && !s.Warmup));
         if (draft.Weight == initial.Weight && draft.Reps == initial.Reps &&
             draft.Distance == initial.Distance && draft.DurationSeconds == initial.DurationSeconds &&
-            !draft.Warmup && !draft.Pain && !draft.TechniqueIssue && draft.Rir == null)
+            !draft.Warmup && !draft.Pain && !draft.TechniqueIssue)
         {
             _drafts.Remove(exerciseId);
         }
@@ -321,8 +325,7 @@ public sealed class SportAppState : IDisposable
                 1,
                 IsDeload: meso?.IsDeloadWeek == true,
                 MesocycleNumber: meso?.Number,
-                MesocycleWeek: meso?.CurrentWeek,
-                TargetRir: meso == null ? null : MesocycleEngine.TargetRir(meso));
+                MesocycleWeek: meso?.CurrentWeek);
             await _repo.SaveWorkoutAsync(workout, ct);
             ResetWorkoutView();
             ActiveWorkout = workout;

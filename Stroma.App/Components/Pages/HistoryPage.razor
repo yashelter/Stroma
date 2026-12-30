@@ -22,19 +22,6 @@
                     <label><input type="checkbox" @bind="_warmup" /> Разминочный</label>
                     <label><input type="checkbox" @bind="_pain" /> Боль</label>
                     <label><input type="checkbox" @bind="_technique" /> Нарушение техники</label>
-                    @if (!_warmup)
-                    {
-                        <label>RIR
-                            <select @bind="_editRir">
-                                <option value="">—</option>
-                                <option value="0">0</option>
-                                <option value="1">1</option>
-                                <option value="2">2</option>
-                                <option value="3">3</option>
-                                <option value="4">4+</option>
-                            </select>
-                        </label>
-                    }
                 </div>
                 <div class="actions">
                     <ActionButton Class="primary small" OnClick="SaveEditAsync">Сохранить</ActionButton>
@@ -105,7 +92,6 @@ else
                     <div>
                         <strong>@exName</strong>: @TrainingTargetText.Set(set, plan?.ProgressionMode, unit)
                         @if (set.Warmup) { <span class="badge">разм.</span> }
-                        @if (set.Rir.HasValue) { <span class="badge">RIR @(set.Rir.Value >= 4 ? "4+" : set.Rir.Value.ToString())</span> }
                     </div>
                     <div class="actions" style="margin:0;">
                         <button class="small" @onclick="() => BeginEdit(workout, set)">Изм.</button>
@@ -127,7 +113,7 @@ else
     private decimal _editWeight;
     private int _editReps;
     private string _editUnit = "";
-    private int? _editDuration, _editRir;
+    private int? _editDuration;
     private decimal? _editDistance;
 
     private void BeginEdit(WorkoutDocument workout, SetInput set)
@@ -144,7 +130,6 @@ else
         _editReps = set.Reps;
         _editDuration = set.DurationSeconds;
         _editDistance = set.Distance;
-        _editRir = set.Rir;
     }
 
     private async Task DeleteSetAsync(Guid workoutId, Guid setId)
@@ -184,8 +169,7 @@ else
             Distance = _editDistance,
             Warmup = _warmup,
             Pain = _pain,
-            TechniqueIssue = _technique,
-            Rir = _warmup ? null : _editRir
+            TechniqueIssue = _technique
         });
         CancelEdit();
     }

@@ -23,6 +23,27 @@
         Прогресс
     </button>
     <h2>Тренировки</h2>
+    @if (OperatingSystem.IsAndroid())
+    {
+        <ActionButton Class="pref-switch" OnClick="ToggleAlertsAsync">
+            <span>Конец отдыха<small>Уведомление на телефон и подключённые часы после таймера</small></span>
+            <span class="pref-knob" role="switch" aria-label="Конец отдыха" aria-checked="@(RestAlerts.Enabled ? "true" : "false")"></span>
+        </ActionButton>
+        @if (RestAlerts.Enabled)
+        {
+            <p class="muted">В Huawei Health откройте «Устройства» → ваши часы → «Уведомления» и включите Stroma. Разрешите приложению доступ к уведомлениям.</p>
+            <button class="quiet wide" @onclick="TestAlerts">Проверить уведомление</button>
+        }
+        @if (_alertsBlocked)
+        {
+            <p role="alert">Разрешите уведомления Stroma и канал «Конец отдыха» в Android, затем повторите попытку.</p>
+            <button class="quiet wide" @onclick="AppInfo.ShowSettingsUI">Открыть настройки Android</button>
+        }
+        else if (_alertSent)
+        {
+            <small role="status">Уведомление отправлено. Проверьте телефон и часы.</small>
+        }
+    }
     <ActionButton Class="pref-switch" Disabled="_savingSetting" OnClick="() => SaveSettingAsync(ToggleAutoApplyAsync)">
         <span>Автоприменение<small>@(State.Profile.AutoApplyRecommendations ? "Новые цели сохраняются после занятия" : "Подтверждайте цели в итогах")</small></span>
         <span class="pref-knob" role="switch" aria-label="Автоприменение" aria-checked="@(State.Profile.AutoApplyRecommendations ? "true" : "false")"></span>
@@ -189,6 +210,26 @@
 <ChatGptAnalysisModal Visible="_showAnalysis" OnClose="() => _showAnalysis = false" />
 
 @code {
+    private bool _alertsBlocked, _alertSent;
+
+    private async Task ToggleAlertsAsync()
+    {
+        _alertSent = false;
+        _alertsBlocked = false;
+        if (RestAlerts.Enabled)
+        {
+            RestAlerts.Disable();
+            return;
+        }
+        _alertsBlocked = !await RestAlerts.EnableAsync();
+    }
+
+    private void TestAlerts()
+    {
+        _alertSent = RestAlerts.TrySend(test: true);
+        _alertsBlocked = !_alertSent;
+    }
+
     private static readonly (string Theme, string Label)[] Themes = [("system", "Система"), ("light", "Светлая"), ("dark", "Тёмная")];
     private ElementReference _profileToggle;
     private bool _savingSetting;

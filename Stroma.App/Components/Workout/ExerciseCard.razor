@@ -67,10 +67,6 @@
         {
             <small>Прошлый раз · @prevSetText</small>
         }
-        @if (!string.IsNullOrWhiteSpace(State.ActiveWorkout.TargetRir))
-        {
-            <span class="badge">RIR @State.ActiveWorkout.TargetRir</span>
-        }
         @if (State.ActiveWorkout.IsDeload)
         {
             <span class="badge warn">Разгрузка</span>
@@ -165,27 +161,12 @@
     }
 
     <details class="set-extra">
-        <summary>Разминка · боль · техника · RIR @(Draft.Rir?.ToString() ?? "")</summary>
+        <summary>Разминка · боль · техника</summary>
         <div class="checks set-flags">
             <label><input type="checkbox" @bind="Draft.Warmup" /> Разминка</label>
             <label><input type="checkbox" @bind="Draft.Pain" /> Боль</label>
             <label><input type="checkbox" @bind="Draft.TechniqueIssue" /> Техника нарушена</label>
         </div>
-
-        @if (!Draft.Warmup)
-        {
-            <div class="set-rir">
-                <span class="muted" style="font-size:.86rem;">RIR</span>
-                <div class="chip-group">
-                    <button type="button" class="chip @(Draft.Rir == null ? "selected" : "")" @onclick="() => Draft.Rir = null">—</button>
-                    <button type="button" class="chip @(Draft.Rir == 0 ? "selected" : "")" @onclick="() => Draft.Rir = 0">0</button>
-                    <button type="button" class="chip @(Draft.Rir == 1 ? "selected" : "")" @onclick="() => Draft.Rir = 1">1</button>
-                    <button type="button" class="chip @(Draft.Rir == 2 ? "selected" : "")" @onclick="() => Draft.Rir = 2">2</button>
-                    <button type="button" class="chip @(Draft.Rir == 3 ? "selected" : "")" @onclick="() => Draft.Rir = 3">3</button>
-                    <button type="button" class="chip @(Draft.Rir >= 4 ? "selected" : "")" @onclick="() => Draft.Rir = 4">4+</button>
-                </div>
-            </div>
-        }
 
     </details>
     @if (Draft.Pain || Draft.TechniqueIssue)
@@ -201,13 +182,16 @@
         {
             <p role="alert">Подход не записан. Проверьте, не пропущено ли упражнение.</p>
         }
-        <button class="primary wide" disabled="@(isSkipped || _savingSet)" @onclick="CompleteSetAsync">
+        <button class="@(Remaining == 0 && !_editingSetId.HasValue ? "wide" : "primary wide")" disabled="@(isSkipped || _savingSet)" @onclick="CompleteSetAsync">
             @(_savingSet ? "Сохранение…" : _editingSetId.HasValue ? "Сохранить изменения" : Draft.Warmup ? "Записать разминку" : $"Записать подход {workingCount + 1}")
         </button>
     </div>
 
     <div class="set-actions">
-        <ActionButton Class="small quiet" Confirm="@($"Осталось подходов — {Remaining}. Завершить тренировку?")" OnClick="OnFinish">Завершить тренировку</ActionButton>
+        @if (Remaining > 0)
+        {
+            <ActionButton Class="small quiet" Confirm="@($"Осталось подходов — {Remaining}. Завершить тренировку?")" OnClick="OnFinish">Завершить тренировку</ActionButton>
+        }
         @if (_editingSetId.HasValue)
         {
             <button class="small quiet" @onclick="CancelEdit">Отмена правки</button>
@@ -274,7 +258,6 @@
                     <div>
                         <strong>#@num</strong>
                         @if (s.Warmup) { <span class="badge" style="margin-left:.3rem;">разм.</span> }
-                        @if (s.Rir.HasValue) { <span class="badge" style="margin-left:.3rem;">RIR @(s.Rir.Value >= 4 ? "4+" : s.Rir.Value.ToString())</span> }
                         @if (s.Pain) { <span class="badge warn" style="margin-left:.3rem;">боль</span> }
                         @if (s.TechniqueIssue) { <span class="badge warn" style="margin-left:.3rem;">техника</span> }
                         <span style="margin-left:.4rem;">
@@ -377,8 +360,7 @@
         {
             Warmup = set.Warmup,
             Pain = set.Pain,
-            TechniqueIssue = set.TechniqueIssue,
-            Rir = set.Rir
+            TechniqueIssue = set.TechniqueIssue
         };
         await _editor.FocusAsync();
     }
@@ -420,8 +402,7 @@
                         Pain = Draft.Pain,
                         TechniqueIssue = Draft.TechniqueIssue,
                         DurationSeconds = Draft.DurationSeconds,
-                        Distance = Draft.Distance,
-                        Rir = Draft.Warmup ? null : Draft.Rir
+                        Distance = Draft.Distance
                     });
                 }
                 CancelEdit();
@@ -437,8 +418,7 @@
                 Draft.Pain,
                 Draft.TechniqueIssue,
                 DurationSeconds: Draft.DurationSeconds,
-                Distance: Draft.Distance,
-                Rir: Draft.Warmup ? null : Draft.Rir);
+                Distance: Draft.Distance);
 
             if (!await State.SaveSetAsync(newSet))
             {

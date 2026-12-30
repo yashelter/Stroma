@@ -35,7 +35,7 @@ public sealed class XlsxExporterTests
     }
 
     [Fact]
-    public void BuildSheetsIncludesDoubleProgressionDeloadRirAndMesocycleContext()
+    public void BuildSheetsIncludesDoubleProgressionDeloadAndMesocycleContextWithoutRir()
     {
         PoolExercise curl = new("curl", "Бицепс", 3, 20m, 2.5m, Mode: TrainingProgression.DOUBLE, MinReps: 8, MaxReps: 12);
         ExerciseProgress progress = new(Revision: 1, WorkingWeight: 22.5m);
@@ -65,17 +65,17 @@ public sealed class XlsxExporterTests
         Assert.Equal(true, sessions[1][11]);
         Assert.Equal(2, sessions[1][12]);
         Assert.Equal(5, sessions[1][13]);
-        Assert.Equal("4–5", sessions[1][14]);
+        Assert.DoesNotContain("Целевой RIR", sessions[0]);
 
         List<object?[]> sets = sheets.Single(s => s.Name == "Подходы").Rows;
-        Assert.Equal("RIR", sets[0][16]);
-        Assert.Equal(2, sets[1][16]);
+        Assert.DoesNotContain("RIR", sets[0]);
+        Assert.Equal(sets[0].Length, sets[1].Length);
 
         List<object?[]> ai = sheets.Single(s => s.Name == "Контекст для ИИ").Rows;
         Assert.Contains(ai, r => Equals(r[0], "Номер мезоцикла") && Equals(r[1], 2));
         Assert.Contains(ai, r => Equals(r[0], "Неделя мезоцикла") && Equals(r[1], "3/5"));
         Assert.Contains(ai, r => Equals(r[0], "Разгрузочная неделя") && Equals(r[1], false));
-        Assert.Contains(ai, r => Equals(r[0], "Целевой RIR мезоцикла") && Equals(r[1], "2"));
+        Assert.DoesNotContain(ai, r => Equals(r[0], "Целевой RIR мезоцикла"));
     }
 
     [Fact]

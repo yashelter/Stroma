@@ -15,7 +15,7 @@ public static class TrainingProgression
             ? (exercise.MinReps ?? 8)
             : (exercise.RepsByStage is { Count: > 0 } ? exercise.RepsByStage[progress.Stage] : 1);
         int maxReps = isDouble ? (exercise.MaxReps ?? 12) : minReps;
-        decimal weight = isDouble
+        decimal weight = exercise.Mode is DOUBLE or MANUAL
             ? (progress.WorkingWeight ?? exercise.StartWeight)
             : progress.CycleWeights?[progress.Stage] ?? (progress.CycleStart ?? exercise.StartWeight) + exercise.Step * progress.Stage;
         int sets = exercise.Mode == CYCLE && exercise.SetsByStage != null ? exercise.SetsByStage[progress.Stage] : exercise.Sets;
@@ -27,6 +27,31 @@ public static class TrainingProgression
             ExerciseCycle: exercise.Mode == CYCLE ? progress.Cycle : null,
             ExerciseStage: exercise.Mode == CYCLE ? progress.Stage + 1 : null,
             Muscles: exercise.Muscles);
+    }
+
+    public static ExerciseProgress ChangeWorkingWeight(PoolExercise exercise, ExerciseProgress progress, decimal weight)
+    {
+        if (exercise.Mode is not (CYCLE or DOUBLE or MANUAL) || weight < 0 ||
+            weight == 0 && exercise.LoadUnit != "bodyweight" && exercise.Mode != MANUAL)
+        {
+            throw new ArgumentOutOfRangeException(nameof(weight));
+        }
+
+        decimal delta = weight - Resolve(exercise, progress).Weight;
+        if (delta == 0)
+        {
+            return progress;
+        }
+        ExerciseProgress next = progress with { Revision = progress.Revision + 1 };
+        if (exercise.Mode != CYCLE)
+        {
+            return next with { WorkingWeight = weight };
+        }
+
+        List<decimal> weights = Enumerable.Range(0, exercise.RepsByStage!.Count)
+            .Select(i => Resolve(exercise, progress with { Stage = i }).Weight + (i >= progress.Stage ? delta : 0))
+            .ToList();
+        return next with { CycleWeights = weights };
     }
 
     public static (Recommendation Recommendation, ExerciseProgress? Next) Recommend(

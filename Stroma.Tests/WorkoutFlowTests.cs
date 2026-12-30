@@ -134,7 +134,7 @@ public sealed partial class WorkoutFlowTests : IDisposable
         Assert.False(working.IsDeload);
         Assert.Equal(1, working.MesocycleNumber);
         Assert.Equal(1, working.MesocycleWeek);
-        Assert.Equal("3", working.TargetRir);
+        Assert.Null(working.TargetRir);
 
         ExercisePlan workingPlan = Assert.Single(working.Plan.Exercises);
         Assert.Equal(6, workingPlan.MinReps);
@@ -160,7 +160,7 @@ public sealed partial class WorkoutFlowTests : IDisposable
         Assert.Null(await state.StartWorkoutAsync("Разгрузка", [press.Key]));
         WorkoutDocument deload = Assert.IsType<WorkoutDocument>(state.ActiveWorkout);
         Assert.True(deload.IsDeload);
-        Assert.Equal("4–5", deload.TargetRir);
+        Assert.Null(deload.TargetRir);
 
         ExercisePlan deloadPlan = Assert.Single(deload.Plan.Exercises);
         Assert.Equal(2, deloadPlan.Sets);
@@ -307,8 +307,10 @@ public sealed partial class WorkoutFlowTests : IDisposable
         Guid exerciseId = Assert.Single(state.ActiveWorkout!.Plan.Exercises).Id;
         Assert.True(await state.SkipOrReplaceExerciseAsync(exerciseId));
         Assert.Contains(exerciseId, state.ActiveWorkout.SkippedExerciseIds!);
+        Assert.Equal(0, SportAppState.RemainingSets(state.ActiveWorkout));
         Assert.True(await state.SkipOrReplaceExerciseAsync(exerciseId));
         Assert.Empty(state.ActiveWorkout.SkippedExerciseIds!);
+        Assert.True(SportAppState.RemainingSets(state.ActiveWorkout) > 0);
         Assert.True(deload ? await state.AdvanceMesocycleWeekAsync() : await state.StartEarlyDeloadAsync());
         Assert.True(await state.SkipOrReplaceExerciseAsync(exerciseId, row.Key));
         ExercisePlan replacement = Assert.Single(state.ActiveWorkout.Plan.Exercises);
@@ -398,6 +400,7 @@ public sealed partial class WorkoutFlowTests : IDisposable
         Assert.True(await state.SaveSetAsync(new SetInput(Guid.NewGuid(), second.Id, 35m, 10, true, false, false)));
         Assert.Equal(40m, state.DraftFor(second).Weight);
         Assert.Equal(1, state.NextExerciseIndex());
+        Assert.Equal(first.Sets + second.Sets, SportAppState.RemainingSets(state.ActiveWorkout!));
         Assert.True(await state.SaveSetAsync(new SetInput(Guid.NewGuid(), second.Id, 42.5m, 11, false, false, false)));
         Assert.Equal(42.5m, state.DraftFor(second).Weight);
         SetInput working = Assert.Single(state.ActiveWorkout!.Sets, s => !s.Warmup);
@@ -410,6 +413,9 @@ public sealed partial class WorkoutFlowTests : IDisposable
         Assert.Equal(0, state.ActiveExerciseIndex);
         Assert.Equal(62.5m, state.DraftFor(first).Weight);
         Assert.Equal(9, state.DraftFor(first).Reps);
+        Assert.Equal(first.Sets, SportAppState.RemainingSets(state.ActiveWorkout!));
+        Assert.True(await state.SkipOrReplaceExerciseAsync(first.Id));
+        Assert.Equal(0, SportAppState.RemainingSets(state.ActiveWorkout!));
         await state.DiscardActiveWorkoutAsync();
         Assert.NotSame(draft, state.DraftFor(first));
     }

@@ -30,9 +30,19 @@
 }
 @foreach (PoolExercise item in Matches)
 {
-    <ExerciseLine @key="item.Key" Plan="State.PreviewTarget(item)" Missing="SportAppState.NeedsStartingWeight(item)" OnSelect="() => Open(item)" />
+    <div class="exercise-entry" @key="item.Key">
+        <ExerciseLine Plan="State.PreviewTarget(item)" Missing="SportAppState.NeedsStartingWeight(item)" OnSelect="() => Open(item)" />
+        @if (item.Mode is TrainingProgression.CYCLE or TrainingProgression.DOUBLE or TrainingProgression.MANUAL && !SportAppState.NeedsStartingWeight(item))
+        {
+            <button class="quiet small" aria-label="Изменить текущий вес · @item.Name" @onclick="() => _weightItem = item">Вес ±</button>
+        }
+    </div>
 }
-@if (_editing)
+@if (_weightItem != null)
+{
+    <WorkingWeightEditor Item="_weightItem" OnClose="() => _weightItem = null" OnSaved="WeightSaved" />
+}
+else if (_editing)
 {
     <ExerciseWizard Original="_original" OnCancel="() => _editing = false" OnSaved="Saved" />
 }
@@ -62,7 +72,13 @@ else if (_original != null)
     private bool _editing, _showImport;
     private string _search = "";
     private string? _savedName;
-    private PoolExercise? _original;
+    private PoolExercise? _original, _weightItem;
+
+    private void WeightSaved(string text)
+    {
+        _savedName = text;
+        _weightItem = null;
+    }
 
     private void Edit(PoolExercise? exercise)
     {

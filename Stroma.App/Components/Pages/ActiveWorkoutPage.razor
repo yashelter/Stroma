@@ -10,8 +10,7 @@
     }
     List<ExercisePlan> exercises = workout.Plan.Exercises;
     int totalPlannedSets = exercises.Where(e => workout.SkippedExerciseIds?.Contains(e.Id) != true).Sum(e => e.Sets);
-    int remaining = exercises.Where(e => workout.SkippedExerciseIds?.Contains(e.Id) != true)
-        .Sum(e => Math.Max(0, e.Sets - workout.Sets.Count(s => !s.Warmup && s.ExerciseId == e.Id)));
+    int remaining = SportAppState.RemainingSets(workout);
     int doneWorkingSets = totalPlannedSets - remaining;
 }
 
@@ -29,6 +28,13 @@
         Index = Math.Clamp(Index, 0, exercises.Count - 1);
         ExercisePlan current = exercises[Index];
 
+        @if (remaining == 0 && !Timer.IsRunning && !Timer.IsPaused && !State.ShowAllExercises)
+        {
+            <div class="finish-ready">
+                <small role="status">Подходов не осталось · выполнено @doneWorkingSets · пропущено упражнений @(workout.SkippedExerciseIds?.Count ?? 0)</small>
+                <ActionButton Class="wide primary" Confirm="Завершить тренировку?" OnClick="FinishAsync">✓ Завершить тренировку</ActionButton>
+            </div>
+        }
         <div class="exercise-tabs" aria-label="Быстрый переход между упражнениями">
             @for (int i = 0; i < exercises.Count; i++)
             {
@@ -67,6 +73,10 @@
                             <span>@(i + 1). @item.Name<br /><small>@TrainingTargetText.Plan(item)</small></span>
                             <small>@(workout.SkippedExerciseIds?.Contains(item.Id) == true ? "Пропущено" : $"{done} / {item.Sets}")</small>
                         </button>
+                    }
+                    @if (remaining == 0)
+                    {
+                        <ActionButton Class="wide primary" Confirm="Завершить тренировку?" OnClick="FinishAsync">Завершить тренировку</ActionButton>
                     }
                     <ActionButton Class="danger wide" Confirm="Удалить текущую тренировку вместе со всеми подходами?" OnClick="() => State.DiscardActiveWorkoutAsync()">Отменить тренировку</ActionButton>
                 </div>
@@ -117,7 +127,7 @@
     private int Index { get => State.ActiveExerciseIndex; set => State.ActiveExerciseIndex = value; }
     private Guid? _savedId;
     private Guid? _visibleExercise;
-    private bool _disposed;
+    private bool _disposed, _readyToFinish;
 
     protected override void OnInitialized() => State.StateChanged += OnStateChanged;
 
@@ -138,7 +148,10 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         Guid? id = State.ActiveWorkout?.Plan.Exercises.ElementAtOrDefault(Index)?.Id;
-        if (id != _visibleExercise)
+        bool ready = State.ActiveWorkout is { } workout && SportAppState.RemainingSets(workout) == 0;
+        bool justFinished = ready && !_readyToFinish;
+        _readyToFinish = ready;
+        if (id != _visibleExercise || justFinished)
         {
             _visibleExercise = id;
             try
@@ -171,7 +184,7 @@
         }
 
         _savedId = set?.Id;
-        if (set != null && exercise.RestSeconds > 0)
+        if (set != null && exercise.RestSeconds > 0 && SportAppState.RemainingSets(workout) > 0)
         {
             _savedId = null;
             Timer.Start(exercise.RestSeconds);

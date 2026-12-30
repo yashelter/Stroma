@@ -28,7 +28,7 @@ public static class AiPromptBuilder
             ? $"неделя адаптации {profile.AdaptationWeek}"
             : "основная фаза (адаптация завершена)";
         string mesocycleLine = mesocycle != null && profile?.AdaptationWeek is not (>= 1 and <= 4)
-            ? $"\nМезоцикл: #{mesocycle.Number}, {(mesocycle.IsDeloadWeek ? "разгрузочная неделя (deload)" : $"неделя {mesocycle.CurrentWeek} из {mesocycle.WorkingWeeks}")}, целевой RIR {MesocycleEngine.TargetRir(mesocycle)}."
+            ? $"\nМезоцикл: #{mesocycle.Number}, {(mesocycle.IsDeloadWeek ? "разгрузочная неделя (deload)" : $"неделя {mesocycle.CurrentWeek} из {mesocycle.WorkingWeeks}")}."
             : "";
 
         string focus = kind switch

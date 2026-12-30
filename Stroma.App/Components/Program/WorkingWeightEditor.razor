@@ -1,0 +1,99 @@
+@using static Stroma.Core.TrainingProgression
+@inject SportAppState State
+
+<div class="sheet-backdrop wizard-layer">
+    <section class="sheet-card wizard" role="dialog" aria-modal="true" aria-labelledby="weight-title">
+        <div class="wizard-head">
+            <div class="wizard-line">
+                <span class="eyebrow">Рабочий вес</span>
+                <button class="quiet" aria-label="Закрыть" data-dismiss @onclick="OnClose">×</button>
+            </div>
+            <h2 id="weight-title">@Item.Name</h2>
+        </div>
+        <div class="wizard-body">
+            @if (Item.Mode == CYCLE)
+            {
+                <strong>Цикл @_progress.Cycle · ступень @(_progress.Stage + 1) из @Item.RepsByStage!.Count</strong>
+            }
+            <div class="wizard-target">Сейчас · @TrainingTargetText.Plan(_current)</div>
+            <strong>@(Item.PerDumbbell ? "Новый вес одной гантели" : Item.LoadUnit == "bodyweight" ? "Дополнительный вес" : "Новый рабочий вес")</strong>
+            <div class="wizard-weight">
+                <button aria-label="Уменьшить вес" @onclick="() => Adjust(-1)">−</button>
+                <input type="number" step="any" min="0" inputmode="decimal" aria-label="Новый рабочий вес" @bind="_weight" @bind:event="oninput" />
+                <strong>@TrainingTargetText.Unit(Item.LoadUnit)</strong>
+                <button aria-label="Увеличить вес" @onclick="() => Adjust(1)">+</button>
+            </div>
+            @if (!Valid)
+            {
+                <p role="alert">Введите допустимый вес@(AllowZero ? " от нуля" : " больше нуля").</p>
+            }
+            else if (Item.Mode == CYCLE)
+            {
+                ExerciseProgress updated = ChangeWorkingWeight(Item, _progress, _weight!.Value);
+                <small class="muted">Вес изменится на этой и следующих ступенях. Старт нового цикла останется прежним · @TrainingTargetText.Weight((_progress.CycleStart ?? Item.StartWeight) + Item.Step, Item.LoadUnit).</small>
+                <div class="wizard-target">После выполнения цели · @TrainingTargetText.Plan(NextCycleTarget(Item, updated))</div>
+            }
+            else if (Item.Mode == DOUBLE && Valid)
+            {
+                <small class="muted">Когда выполните по @_current.MaxReps повт. во всех подходах, цель вырастет до @TrainingTargetText.Weight(_weight!.Value + Item.Step, Item.LoadUnit).</small>
+            }
+            <small class="muted">История и стартовый вес сохранятся. Правка не затронет начатую тренировку и разовые цели.</small>
+            @if (State.PreviewTarget(Item).Weight != _current.Weight)
+            {
+                <small class="muted">Здесь указан обычный вес. На тренировке к нему применяется временная корректировка.</small>
+            }
+            @if (_error != null)
+            {
+                <p role="alert">@_error</p>
+            }
+        </div>
+        <div class="wizard-foot">
+            <ActionButton Class="wide primary" Disabled="@(!Valid || _weight == _current.Weight || _error != null)" OnClick="SaveAsync">Сохранить вес</ActionButton>
+        </div>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PoolExercise Item { get; set; } = default!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<string> OnSaved { get; set; }
+    private TrainingLibrary _library = default!;
+    private ExerciseProgress _progress = default!;
+    private ExercisePlan _current = default!;
+    private decimal? _weight;
+    private string? _error;
+    private bool AllowZero => Item.Mode == MANUAL || Item.LoadUnit == "bodyweight";
+    private bool Valid => _weight > 0 || AllowZero && _weight == 0;
+
+    protected override void OnInitialized()
+    {
+        _library = State.Training;
+        _progress = _library.ProgressFor(Item.Key);
+        _current = Resolve(Item, _progress);
+        _weight = _current.Weight;
+    }
+
+    private void Adjust(int direction)
+    {
+        decimal step = Item.Step > 0 ? Item.Step : 1;
+        _weight = Math.Max(0, (_weight ?? _current.Weight) + direction * step);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!Valid || _weight is not decimal weight)
+        {
+            return;
+        }
+        Dictionary<string, ExerciseProgress> progress = new(_library.Progress)
+        {
+            [Item.Key] = ChangeWorkingWeight(Item, _progress, weight)
+        };
+        if (!await State.SaveTrainingAsync(_library with { Progress = progress }))
+        {
+            _error = "Данные изменились. Откройте настройку веса заново.";
+            return;
+        }
+        await OnSaved.InvokeAsync($"{Item.Name} · {TrainingTargetText.Weight(weight, Item.LoadUnit)}");
+    }
+}

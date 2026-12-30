@@ -39,64 +39,61 @@
                                 </button>
                             }
                         </div>
+                        <details>
+                            <summary>Ключ для импорта</summary>
+                            <label>Уникальный ключ <input @bind="_form.Key" placeholder="По умолчанию — название" /></label>
+                            <small class="muted">Связывает упражнение с шаблонами и историей.</small>
+                        </details>
                     }
-                    <details>
-                        <summary>Мышцы и заметки</summary>
-                        <label>Основные мышцы <input @bind="_form.Muscles" placeholder="@CatalogInfo.Muscles" /></label>
-                        <label>Заметка <textarea rows="2" @bind="_form.Notes" placeholder="Например, высота скамьи"></textarea></label>
-                        @if (Original == null)
+                    break;
+
+                case Page.Muscles:
+                    <p class="muted">Выберите основные мышцы. Каждый рабочий подход попадёт в статистику каждой из выбранных групп.</p>
+                    <div class="wizard-options" role="group" aria-label="Основные мышцы">
+                        @foreach (string muscle in MuscleChoices)
                         {
-                            <label>Ключ для импорта <input @bind="_form.Key" placeholder="По умолчанию — название" /></label>
+                            bool selected = SelectedMuscles.Contains(muscle, StringComparer.OrdinalIgnoreCase);
+                            <button aria-pressed="@(selected ? "true" : "false")" @onclick="() => ToggleMuscle(muscle)">@(selected ? "✓ " : "")@muscle</button>
                         }
-                    </details>
+                    </div>
+                    <label>Свои группы через запятую
+                        <input @bind="_form.Muscles" @bind:event="oninput" placeholder="Например, задние дельты" />
+                    </label>
+                    @if (CatalogInfo.Muscles != UNKNOWN)
+                    {
+                        <button class="diary-link" @onclick="() => _form.Muscles = CatalogInfo.Muscles">Из справочника · @CatalogInfo.Muscles</button>
+                    }
+                    <label>Заметка о технике или настройке тренажёра
+                        <textarea rows="2" @bind="_form.Notes" placeholder="Например, сиденье на отметке 4"></textarea>
+                    </label>
                     break;
 
                 case Page.Mode:
-                    @if (IsCycle)
+                    <p class="muted">Выберите, как будет меняться цель после успешной тренировки.</p>
+                    @foreach ((string mode, string title, string description) in Modes)
                     {
-                        <small class="muted">В цикле вес растёт, а повторов становится меньше.</small>
-                        @foreach (bool individual in SetOptions)
-                        {
-                            bool active = individual == _form.IndividualSets;
-                            <button class="mode-choice @(active ? "selected" : "")" aria-pressed="@(active ? "true" : "false")"
-                                    @onclick="() => _form.SelectSets(individual)">
-                                <strong>@(individual ? "Больше на тяжёлых весах" : "Одинаково каждый раз")</strong>
-                                @if (active)
-                                {
-                                    <small>✓</small>
-                                }
-                                <span>@_form.SetPreview(individual)</span>
-                            </button>
-                        }
-                        <small class="muted">Для первого цикла рекомендуем равные подходы. Числа можно изменить на шаге с планом.</small>
+                        <button class="mode-choice @(_form.Mode == mode ? "selected" : "")" aria-pressed="@(_form.Mode == mode ? "true" : "false")"
+                                @onclick="() => _form.Mode = mode">
+                            <strong>@(_form.Mode == mode ? "✓ " : "")@title</strong>
+                            @if (mode == SuggestedMode)
+                            {
+                                <small>Рекомендуем</small>
+                            }
+                            <span>@description</span>
+                        </button>
                     }
-                    else
-                    {
-                        <div class="wizard-target">
-                            <strong>@Modes.First(m => m.Mode == _form.Mode).Title</strong>
-                            <span>@Modes.First(m => m.Mode == _form.Mode).Description</span>
-                        </div>
-                        <small class="muted">@Suggestion</small>
-                    }
-                    <details @key="_form.Mode">
-                        <summary>Другой способ прогрессии</summary>
-                        @foreach ((string mode, string title, string description) in Modes)
-                        {
-                            <button class="mode-choice @(_form.Mode == mode ? "selected" : "")" aria-pressed="@(_form.Mode == mode ? "true" : "false")"
-                                    @onclick="() => _form.Mode = mode">
-                                <strong>@title</strong>
-                                @if (mode == SuggestedMode)
-                                {
-                                    <small>Рекомендуем</small>
-                                }
-                                <span>@description</span>
-                            </button>
-                        }
-                    </details>
+                    <small class="wizard-hint">@Suggestion</small>
                     break;
 
-
                 case Page.Load:
+                    @if (Original != null && Original.Mode is CYCLE or DOUBLE or MANUAL)
+                    {
+                        ExercisePlan current = Resolve(Original, State.Training.ProgressFor(Original.Key));
+                        <div class="wizard-target">
+                            <small>Текущая цель · @TrainingTargetText.Plan(current)</small>
+                            <span>Чтобы изменить только рабочий вес и сохранить прогресс, нажмите «Вес ±» в списке упражнений.</span>
+                        </div>
+                    }
                     @if (_form.Mode is CYCLE or DOUBLE or MANUAL)
                     {
                         <small class="muted">@(_form.IsBodyweight ? "Укажите только дополнительный вес. Без отягощения оставьте 0." : _form.PerDumbbell ? "Укажите вес одной гантели." : "Укажите рабочий вес вместе с грифом, если он есть.")</small>
@@ -126,8 +123,7 @@
                                 </div>
                             }
                         }
-                        <details>
-                            <summary>Единицы веса и гантели</summary>
+                        <div>
                             <label>Как считаем вес
                                 <select @bind="_form.Unit">
                                     <option value="kg">Килограммы</option>
@@ -139,9 +135,10 @@
                             {
                                 <label class="wizard-check"><input type="checkbox" @bind="_form.PerDumbbell" /> Вес одной гантели из пары</label>
                             }
-                        </details>
+                        </div>
                         @if (_form.Mode == DOUBLE)
                         {
+                            <p class="muted">Начните с минимума. Прибавьте вес, когда во всех рабочих подходах получится максимум повторов.</p>
                             <div class="wizard-pair">
                                 <label>Мин. повторов <input type="number" min="1" inputmode="numeric" @bind="_form.MinReps" /></label>
                                 <label>Макс. повторов <input type="number" min="1" inputmode="numeric" @bind="_form.MaxReps" /></label>
@@ -154,6 +151,7 @@
                     }
                     else if (_form.Mode == DURATION)
                     {
+                        <small class="muted">Когда выдержите заданное время во всех подходах, каждый подход станет длиннее на указанную прибавку.</small>
                         <div class="wizard-pair">
                             <label>Время, с <input type="number" min="1" inputmode="numeric" @bind="_form.Seconds" /></label>
                             <label>Прибавка, с <input type="number" min="1" inputmode="numeric" @bind="_form.SecondsStep" /></label>
@@ -161,28 +159,48 @@
                     }
                     else
                     {
+                        <small class="muted">Задайте длину одного отрезка и прибавку на следующий раз после выполнения всей цели.</small>
                         <div class="wizard-pair">
                             <label>Дистанция, м <input type="number" min="0" step="any" inputmode="decimal" @bind="_form.Meters" /></label>
                             <label>Прибавка, м <input type="number" min="0" step="any" inputmode="decimal" @bind="_form.MetersStep" /></label>
                         </div>
                     }
-                    @if (!IsCycle)
+                    break;
+
+                case Page.Volume:
+                    <p class="muted">Подход — одна серия повторений или один отрезок работы. Разминка в план не входит.</p>
+                    @if (IsCycle)
+                    {
+                        <small class="muted">В примере первое число — подходы, второе — повторы. Точные значения задайте на следующем шаге.</small>
+                        @foreach (bool individual in SetOptions)
+                        {
+                            bool active = individual == _form.IndividualSets;
+                            <button class="mode-choice @(active ? "selected" : "")" aria-pressed="@(active ? "true" : "false")"
+                                    @onclick="() => _form.SelectSets(individual)">
+                                <strong>@(individual ? "Настроить каждую ступень" : "Одинаково на всех ступенях")</strong>
+                                <span>@_form.SetPreview(individual)</span>
+                            </button>
+                        }
+                    }
+                    else
                     {
                         <div class="wizard-pair">
                             <label>Подходов <input type="number" min="1" inputmode="numeric" @bind="_form.Sets" /></label>
-                            <label>Отдых, с <input type="number" min="0" inputmode="numeric" @bind="_form.Rest" /></label>
                         </div>
                     }
+                    <strong>Отдых между подходами</strong>
+                    <div class="wizard-options">
+                        @foreach (int seconds in RestOptions)
+                        {
+                            <button aria-pressed="@(_form.Rest == seconds ? "true" : "false")" @onclick="() => _form.Rest = seconds">@seconds с</button>
+                        }
+                    </div>
+                    <label class="wizard-count">Свой отдых, с · 0 без таймера <input type="number" min="0" inputmode="numeric" @bind="_form.Rest" /></label>
+                    <small class="muted">Таймер запускается после записи подхода. Уведомления можно включить в настройках.</small>
                     break;
 
                 case Page.Stages:
-                    <div class="wizard-options">
-                        @foreach (bool individual in SetOptions)
-                        {
-                            <button aria-pressed="@(_form.IndividualSets == individual ? "true" : "false")" @onclick="() => _form.SelectSets(individual)">@(individual ? "По тренировкам" : "Равные подходы")</button>
-                        }
-                    </div>
-                    <small class="muted">Одна строка — одна тренировка. @(_form.IndividualSets ? "Измените числа в любой строке." : "Число подходов в первой строке действует на весь цикл.")</small>
+                    <small class="muted">Каждая строка — цель на одно занятие. Выполните все подходы с указанным весом и числом повторов, чтобы перейти дальше. @(_form.IndividualSets ? "Измените числа в любой строке." : "Число подходов в первой строке действует на весь цикл.")</small>
                     <div class="stage-grid">
                         <small>№</small><small>Вес, @Unit</small><small>Подходы</small><small>Повторы</small><span></span>
                         @for (int i = 0; i < _form.Stages.Count; i++)
@@ -209,17 +227,14 @@
                         }
                     </div>
                     <button class="wide" @onclick="_form.AddStage">＋ Добавить ступень</button>
-                    <strong>Отдых между подходами</strong>
-                    <div class="wizard-options">
-                        @foreach (int seconds in RestOptions)
-                        {
-                            <button aria-pressed="@(_form.Rest == seconds ? "true" : "false")" @onclick="() => _form.Rest = seconds">@seconds с</button>
-                        }
-                    </div>
-                    <label class="wizard-count">Свой отдых, с · 0 без таймера <input type="number" min="0" inputmode="numeric" @bind="_form.Rest" /></label>
                     break;
 
                 case Page.Review:
+                    <div class="wizard-line"><strong>@Modes.First(m => m.Mode == _form.Mode).Title</strong><small>@(_form.Muscles ?? CatalogInfo.Muscles)</small></div>
+                    @if (!string.IsNullOrWhiteSpace(_form.Notes))
+                    {
+                        <p class="muted">@_form.Notes</p>
+                    }
                     <ExerciseReview Form="_form" />
                     @if (NeedsReset)
                     {
@@ -245,7 +260,7 @@
                 }
                 else
                 {
-                    <button class="primary" @onclick="Next">@(_page == Page.Stages || (_page == Page.Load && !IsCycle) ? "Проверить" : "Далее")</button>
+                    <button class="primary" @onclick="Next">@(_page == Page.Stages || (_page == Page.Volume && !IsCycle) ? "Проверить" : "Далее")</button>
                 }
             </div>
         </div>
@@ -257,7 +272,7 @@
     [Parameter] public EventCallback OnCancel { get; set; }
     [Parameter] public EventCallback<PoolExercise> OnSaved { get; set; }
 
-    private enum Page { Name, Mode, Load, Stages, Review }
+    private enum Page { Name, Muscles, Mode, Load, Volume, Stages, Review }
 
     private static readonly (string Mode, string Title, string Description)[] Modes =
     [
@@ -267,6 +282,20 @@
         (DURATION, "На время", "Увеличивайте длительность каждого подхода в секундах."),
         (DISTANCE, "На дистанцию", "Увеличивайте расстояние в метрах.")
     ];
+
+    private const string UNKNOWN = "Не указано";
+    private static readonly string[] MuscleChoices = ["Грудь", "Спина", "Плечи", "Бицепс", "Трицепс", "Предплечья", "Пресс", "Ягодицы", "Квадрицепс", "Задняя поверхность бедра", "Икры"];
+    private string[] SelectedMuscles => (_form.Muscles ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    private void ToggleMuscle(string muscle)
+    {
+        List<string> selected = SelectedMuscles.ToList();
+        if (selected.RemoveAll(m => string.Equals(m, muscle, StringComparison.OrdinalIgnoreCase)) == 0)
+        {
+            selected.Add(muscle);
+        }
+        _form.Muscles = string.Join(", ", selected);
+    }
 
     private const int CATALOG_LIMIT = 3;
     private static readonly bool[] SetOptions = [false, true];
@@ -292,7 +321,9 @@
     private string Heading => _page switch
     {
         Page.Name => Original == null ? "Какое упражнение добавим?" : "Как называется упражнение?",
-        Page.Mode => IsCycle ? "Сколько подходов делать?" : "Как менять нагрузку?",
+        Page.Muscles => "Какие мышцы работают?",
+        Page.Mode => "Как менять нагрузку?",
+        Page.Volume => "Сколько подходов и отдыха?",
         Page.Load => _form.Mode is CYCLE or DOUBLE or MANUAL ? "С какого веса начнём?" : "С чего начнём?",
         Page.Stages => "Как пройдёт цикл?",
         _ => "Проверьте план"
@@ -308,9 +339,9 @@
     protected override void OnInitialized()
     {
         _form = new ExerciseSetup(Original, State.Profile.Units);
-        if (Original != null && SportAppState.NeedsStartingWeight(Original))
+        if (Original != null && _form.Muscles == null && CatalogInfo.Muscles != UNKNOWN)
         {
-            _page = Page.Load;
+            _form.Muscles = CatalogInfo.Muscles;
         }
     }
 
@@ -328,6 +359,7 @@
             Page.Name when Original == null && State.Training.Exercises.Any(e => e.Key == _form.ExerciseKey) =>
                 "Такое упражнение уже есть. Уточните название или задайте другой ключ в дополнительных полях.",
             Page.Load => _form.LoadError(),
+            Page.Volume => _form.VolumeError(),
             Page.Stages => _form.StagesError() ?? _form.LoadError(),
             _ => null
         };
@@ -338,16 +370,17 @@
         if (_page == Page.Name && Original == null && _lastName != _form.Name)
         {
             _form.UseCatalogDefaults(CatalogInfo);
+            _form.Muscles = CatalogInfo.Muscles == UNKNOWN ? null : CatalogInfo.Muscles;
             _lastName = _form.Name;
         }
-        _page = _page == Page.Load && !IsCycle ? Page.Review : _page + 1;
+        _page = _page == Page.Volume && !IsCycle ? Page.Review : _page + 1;
     }
 
     private void Back()
     {
         _error = null;
         _reset = false;
-        _page = _page == Page.Review && !IsCycle ? Page.Load : _page - 1;
+        _page = _page == Page.Review && !IsCycle ? Page.Volume : _page - 1;
     }
 
     private async Task SaveAsync()

@@ -11,7 +11,7 @@ main.training-main { margin: .25rem auto 1rem; }
 .exercise-tabs button::before { content: ""; height: 5px; width: 100%; background: var(--line); display: block; border-radius: 1rem; }
 .exercise-tabs button.selected::before { background: var(--accent); }
 .exercise-tabs button.done::before { background: var(--success); }
-.exercise-switch, .set-actions, .set-rir, .set-rir .chip-group, .rest-controls {
+.exercise-switch, .set-actions, .rest-controls {
   display: flex;
   align-items: center;
   gap: .35rem;
@@ -125,8 +125,6 @@ main.training-main { margin: .25rem auto 1rem; }
 .exercise .set-flags { font-size: .82rem; gap: .3rem .6rem; margin: .3rem 0; }
 .set-flags label { min-height: 34px; gap: .25rem; }
 .set-flags input { margin: 0; accent-color: var(--accent); }
-.set-rir .chip-group { flex: 1; }
-.set-rir .chip { flex: 1; padding: 0; min-height: 36px; }
 .set-submit { margin: .55rem 0; }
 .set-submit button { font-weight: 700; min-height: 48px; }
 .set-actions { flex-wrap: wrap; }
@@ -218,3 +216,16 @@ html:has(.rest-screen) { overflow: hidden; }
 .summary-row .muted { flex-basis: 100%; }
 .summary-row .badge { white-space: normal; }
 .summary-done { margin-top: .75rem; }
+
+.finish-ready {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  gap: .45rem;
+  padding: .65rem 0;
+  background: var(--surface);
+  text-align: center;
+  color: var(--muted);
+}
+.finish-ready .primary { min-height: 54px; font-size: 1.08rem; }

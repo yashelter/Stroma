@@ -174,7 +174,8 @@ public static class TrainingImport
     }
 
     private static bool HasProgress(PoolExercise exercise, ExerciseProgress progress) =>
-        (exercise.StartWeight > 0 || exercise.Mode is TrainingProgression.DURATION or TrainingProgression.DISTANCE) &&
+        (exercise.StartWeight > 0 || exercise.LoadUnit == "bodyweight" || progress.WorkingWeight.HasValue ||
+            exercise.Mode is TrainingProgression.DURATION or TrainingProgression.DISTANCE) &&
         progress != new ExerciseProgress(Revision: progress.Revision);
 
     public static bool SameSettings(PoolExercise left, PoolExercise right) =>

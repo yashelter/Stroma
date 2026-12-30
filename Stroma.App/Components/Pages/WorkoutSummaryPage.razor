@@ -107,12 +107,12 @@ else if (State.Training.Mesocycle is { } meso)
     <div class="panel">
         @if (meso.IsDeloadWeek)
         {
-            <h2>Мезоцикл @meso.Number · разгрузочная неделя (RIR 4–5)</h2>
+            <h2>Мезоцикл @meso.Number · разгрузочная неделя</h2>
             <p class="muted">После завершения разгрузки можно перейти к 1-й неделе следующего мезоцикла.</p>
         }
         else
         {
-            <h2>Мезоцикл @meso.Number · неделя @meso.CurrentWeek из @meso.WorkingWeeks (цель RIR @MesocycleEngine.TargetRir(meso))</h2>
+            <h2>Мезоцикл @meso.Number · неделя @meso.CurrentWeek из @meso.WorkingWeeks</h2>
             <p class="muted">При хорошем восстановлении перейдите к следующей неделе или запустите разгрузочную неделю раньше.</p>
         }
         <div class="actions">

@@ -136,7 +136,7 @@ public sealed class ExerciseSetup
 
     public decimal StageWeight(int index) => (StartWeight ?? 0) + index * Step;
 
-    public string? LoadError()
+    public string? VolumeError()
     {
         if (Rest < 0)
         {
@@ -146,6 +146,11 @@ public sealed class ExerciseSetup
         {
             return "Нужен хотя бы один рабочий подход.";
         }
+        return null;
+    }
+
+    public string? LoadError()
+    {
         if (Mode == DURATION)
         {
             return Seconds > 0 && SecondsStep > 0 ? null : "Время и шаг должны быть больше нуля.";

@@ -71,6 +71,10 @@ public sealed class RestTimerForegroundService : Service
 
     private void NotifyFinished()
     {
+        if (Services.RestAlerts.TrySend())
+        {
+            return;
+        }
         try
         {
             Vibrator? vibrator = OperatingSystem.IsAndroidVersionAtLeast(31)

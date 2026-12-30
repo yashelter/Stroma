@@ -118,7 +118,7 @@ public static class XlsxExporter
 
         List<object?[]> sessionRows = new()
         {
-            new object?[] { "ID тренировки", "ID программы", "Версия программы", "Цикл прежней программы", "Шаблон", "Начало", "Завершение", "Длительность, мин", "Рабочие подходы", volumeField, "Заметки", "Разгрузка", "Номер мезоцикла", "Неделя мезоцикла", "Целевой RIR" }
+            new object?[] { "ID тренировки", "ID программы", "Версия программы", "Цикл прежней программы", "Шаблон", "Начало", "Завершение", "Длительность, мин", "Рабочие подходы", volumeField, "Заметки", "Разгрузка", "Номер мезоцикла", "Неделя мезоцикла" }
         };
         foreach (WorkoutDocument w in data.Workouts.OrderByDescending(x => x.StartedAt))
         {
@@ -128,13 +128,13 @@ public static class XlsxExporter
             sessionRows.Add([w.Id.ToString(), w.ProgramId == Guid.Empty ? null : w.ProgramId.ToString(),
                 w.ProgramId == Guid.Empty ? null : w.ProgramVersion, w.ProgramId == Guid.Empty ? null : w.CycleNumber,
                 w.Plan.Name, w.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), w.CompletedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "", mins, workingCount, volume, w.Notes ?? "",
-                w.IsDeload, w.MesocycleNumber, w.MesocycleWeek, w.TargetRir]);
+                w.IsDeload, w.MesocycleNumber, w.MesocycleWeek]);
         }
         sheets.Add(("Тренировки", sessionRows));
 
         List<object?[]> setRows = new()
         {
-            new object?[] { "ID подхода", "ID тренировки", "Дата", "ID упражнения", "Упражнение", "Вес", "Повторения", "Разминка", "Боль", "Ошибка техники", "Длительность, с", "Дистанция, м", "Ключ упражнения", "Единица нагрузки", "Цикл упражнения", "Ступень упражнения", "RIR" }
+            new object?[] { "ID подхода", "ID тренировки", "Дата", "ID упражнения", "Упражнение", "Вес", "Повторения", "Разминка", "Боль", "Ошибка техники", "Длительность, с", "Дистанция, м", "Ключ упражнения", "Единица нагрузки", "Цикл упражнения", "Ступень упражнения" }
         };
         foreach (WorkoutDocument w in data.Workouts.OrderByDescending(x => x.StartedAt))
         {
@@ -145,7 +145,7 @@ public static class XlsxExporter
                 string? unit = plan?.ProgressRevision.HasValue == true ? plan.LoadUnit : data.Profile?.Units;
                 setRows.Add([s.Id.ToString(), w.Id.ToString(), w.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
                     s.ExerciseId.ToString(), plan?.Name ?? "Неизвестно", s.Weight, s.Reps, s.Warmup, s.Pain, s.TechniqueIssue,
-                    s.DurationSeconds, s.Distance, key, unit, plan?.ExerciseCycle, plan?.ExerciseStage, s.Rir]);
+                    s.DurationSeconds, s.Distance, key, unit, plan?.ExerciseCycle, plan?.ExerciseStage]);
             }
         }
         sheets.Add(("Подходы", setRows));
@@ -192,7 +192,6 @@ public static class XlsxExporter
             aiRows.Add(["Номер мезоцикла", meso.Number]);
             aiRows.Add(["Неделя мезоцикла", meso.IsDeloadWeek ? $"разгрузка (после {meso.WorkingWeeks} нед.)" : $"{meso.CurrentWeek}/{meso.WorkingWeeks}"]);
             aiRows.Add(["Разгрузочная неделя", meso.IsDeloadWeek]);
-            aiRows.Add(["Целевой RIR мезоцикла", MesocycleEngine.TargetRir(meso)]);
         }
         else
         {

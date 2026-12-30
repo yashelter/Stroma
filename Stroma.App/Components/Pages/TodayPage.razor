@@ -106,12 +106,12 @@ else
                 {
                     <div>
                         <strong>Мезоцикл @meso.Number</strong>
-                        <span class="badge warn" style="margin-left:.4rem;">Делоуд · RIR 4–5</span>
+                        <span class="badge warn" style="margin-left:.4rem;">Делоуд</span>
                     </div>
                 }
                 else
                 {
-                    <span>Мезоцикл @meso.Number · Неделя @meso.CurrentWeek из @meso.WorkingWeeks · цель RIR @MesocycleEngine.TargetRir(meso)</span>
+                    <span>Мезоцикл @meso.Number · Неделя @meso.CurrentWeek из @meso.WorkingWeeks</span>
                 }
                 <div class="actions" style="margin:0;">
                     <ActionButton Confirm="Перейти к следующей неделе?" Class="small primary" OnClick="() => State.AdvanceMesocycleWeekAsync()">Следующая неделя</ActionButton>

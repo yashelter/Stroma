@@ -3,8 +3,6 @@ namespace Stroma.App.Services;
 public sealed class RestTimerService : IRestTimerService
 {
 #if ANDROID
-    private const string NOTIFICATIONS_REQUESTED = "stroma_notifications_requested";
-    private const int NOTIFICATIONS_REQUEST_CODE = 1001;
     private bool _platformStarted;
 #endif
     private const string PrefEndTicks = "sport_rest_end_utc";
@@ -49,15 +47,7 @@ public sealed class RestTimerService : IRestTimerService
     {
         if (seconds <= 0) { Skip(); return; }
 #if ANDROID
-        if (OperatingSystem.IsAndroidVersionAtLeast(33) && Platform.CurrentActivity is { } activity &&
-            !Preferences.Default.Get(NOTIFICATIONS_REQUESTED, false))
-        {
-            Preferences.Default.Set(NOTIFICATIONS_REQUESTED, true);
-            if (activity.CheckSelfPermission(global::Android.Manifest.Permission.PostNotifications) != global::Android.Content.PM.Permission.Granted)
-            {
-                activity.RequestPermissions([global::Android.Manifest.Permission.PostNotifications], NOTIFICATIONS_REQUEST_CODE);
-            }
-        }
+        RestAlerts.Clear();
 #endif
         _pausedSeconds = null;
         _endUtc = DateTimeOffset.UtcNow.AddSeconds(seconds);
@@ -124,7 +114,7 @@ public sealed class RestTimerService : IRestTimerService
                         _endUtc = null;
                         ClearPrefs();
 #if ANDROID
-                        if (!_platformStarted && Vibration.Default.IsSupported)
+                        if (!_platformStarted && !RestAlerts.TrySend() && Vibration.Default.IsSupported)
                         {
                             Vibration.Default.Vibrate(TimeSpan.FromMilliseconds(250));
                         }
