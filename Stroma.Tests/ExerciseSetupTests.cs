@@ -6,6 +6,26 @@ namespace Stroma.Tests;
 public sealed class ExerciseSetupTests
 {
     [Fact]
+    public void VolumeStepChecksAndSavesVisibleSetCounts()
+    {
+        PoolExercise saved = new("leg-press", "Жим ногами", 2, 60, RepsByStage: [15, 13, 11, 10]);
+        ExerciseSetup form = new(saved, "kg") { Sets = 0 };
+        Assert.NotNull(form.VolumeError());
+        form.Sets = 4;
+        Assert.Null(form.VolumeError());
+        Assert.Equal(4, form.Build().Sets);
+        Assert.Null(form.Build().SetsByStage);
+
+        form.SelectSets(true);
+        form.Stages[2].Sets = 0;
+        Assert.NotNull(form.VolumeError());
+        form.Stages[2].Sets = 3;
+        Assert.Null(form.VolumeError());
+        Assert.Equal([4, 4, 3, 5], form.Build().SetsByStage);
+        Assert.Equal(2, saved.Sets);
+    }
+
+    [Fact]
     public void WizardPreviewMatchesTargetsAcrossStagesAndNextCycle()
     {
         ExerciseSetup form = new(null, "kg") { Name = "Жим", StartWeight = 60 };

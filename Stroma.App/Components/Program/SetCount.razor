@@ -1,0 +1,15 @@
+<div class="wizard-line">
+    <span>@Label</span>
+    <div class="set-count" role="group" aria-label="@Label">
+        <button aria-label="Уменьшить число подходов" disabled="@(Value <= 1)" @onclick="() => ValueChanged.InvokeAsync(Value - 1)">−</button>
+        <input type="number" min="1" inputmode="numeric" aria-label="@($"Подходы · {Label}")"
+               @bind:get="Value" @bind:set="(int value) => ValueChanged.InvokeAsync(value)" />
+        <button aria-label="Увеличить число подходов" disabled="@(Value == int.MaxValue)" @onclick="() => ValueChanged.InvokeAsync(Value + 1)">+</button>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public int Value { get; set; }
+    [Parameter] public EventCallback<int> ValueChanged { get; set; }
+}

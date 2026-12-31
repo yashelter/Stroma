@@ -118,6 +118,33 @@ html:has(.wizard-layer) { overflow: hidden; }
 .wizard .wizard-body .stage-grid input { padding: .3rem .1rem; }
 .wizard .wizard-weight { padding: .8rem; }
 .wizard .wizard-options { gap: .15rem; }
+.wizard .muscle-choices { flex-wrap: wrap; gap: .4rem; background: transparent; padding: 0; }
+.wizard .muscle-choices button {
+  flex: 0 1 auto;
+  padding: .5rem .75rem;
+  overflow-wrap: normal;
+}
+.wizard .muscle-choices button[aria-pressed=false] { background: var(--muted-surface); }
+.wizard textarea.exercise-text {
+  margin: 0;
+  field-sizing: content;
+  min-height: 44px;
+  line-height: 1.5;
+  resize: vertical;
+  scroll-margin-block: .75rem;
+}
+.wizard textarea.exercise-notes { min-height: 7em; }
+.wizard .set-count {
+  display: grid;
+  grid-template-columns: 44px 3.4rem 44px;
+  align-items: center;
+  background: var(--muted-surface);
+  border-radius: 14px;
+  flex: none;
+}
+.wizard .set-count button { padding: 0; border: 0; background: transparent; color: var(--accent-text); font-size: 1.35rem; }
+.wizard .set-count input[type=number] { text-align: center; padding-inline: .15rem; font-weight: 700; appearance: textfield; }
+.wizard .set-count input::-webkit-inner-spin-button { appearance: none; }
 .wizard-foot button { min-height: 48px; }
 .wizard .mode-choice b { color: var(--accent-text); }
 .wizard .mode-choice strong { overflow-wrap: anywhere; min-width: 0; }

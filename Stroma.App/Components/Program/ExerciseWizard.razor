@@ -49,7 +49,7 @@
 
                 case Page.Muscles:
                     <p class="muted">Выберите основные мышцы. Каждый рабочий подход попадёт в статистику каждой из выбранных групп.</p>
-                    <div class="wizard-options" role="group" aria-label="Основные мышцы">
+                    <div class="wizard-options muscle-choices" role="group" aria-label="Основные мышцы">
                         @foreach (string muscle in MuscleChoices)
                         {
                             bool selected = SelectedMuscles.Contains(muscle, StringComparer.OrdinalIgnoreCase);
@@ -57,14 +57,14 @@
                         }
                     </div>
                     <label>Свои группы через запятую
-                        <input @bind="_form.Muscles" @bind:event="oninput" placeholder="Например, задние дельты" />
+                        <textarea class="exercise-text" rows="2" @bind="_form.Muscles" @bind:event="oninput" placeholder="Например, задние дельты"></textarea>
                     </label>
                     @if (CatalogInfo.Muscles != UNKNOWN)
                     {
                         <button class="diary-link" @onclick="() => _form.Muscles = CatalogInfo.Muscles">Из справочника · @CatalogInfo.Muscles</button>
                     }
                     <label>Заметка о технике или настройке тренажёра
-                        <textarea rows="2" @bind="_form.Notes" placeholder="Например, сиденье на отметке 4"></textarea>
+                        <textarea class="exercise-text exercise-notes" rows="5" @bind="_form.Notes" placeholder="Например, сиденье на отметке 4"></textarea>
                     </label>
                     break;
 
@@ -164,26 +164,30 @@
                     break;
 
                 case Page.Volume:
-                    <p class="muted">Подход — одна серия повторений или один отрезок работы. Разминка в план не входит.</p>
+                    <strong>Рабочие подходы</strong>
                     @if (IsCycle)
                     {
-                        <small class="muted">В примере первое число — подходы, второе — повторы. Точные значения задайте на следующем шаге.</small>
-                        @foreach (bool individual in SetOptions)
+                        <div class="wizard-options" role="group" aria-label="Подходы в цикле">
+                            @foreach (bool individual in SetOptions)
+                            {
+                                <button aria-pressed="@(_form.IndividualSets == individual ? "true" : "false")"
+                                        @onclick="() => _form.SelectSets(individual)">@(individual ? "По ступеням" : "Одинаково")</button>
+                            }
+                        </div>
+                    }
+                    @if (IsCycle && _form.IndividualSets)
+                    {
+                        @for (int i = 0; i < _form.Stages.Count; i++)
                         {
-                            bool active = individual == _form.IndividualSets;
-                            <button class="mode-choice @(active ? "selected" : "")" aria-pressed="@(active ? "true" : "false")"
-                                    @onclick="() => _form.SelectSets(individual)">
-                                <strong>@(individual ? "Настроить каждую ступень" : "Одинаково на всех ступенях")</strong>
-                                <span>@_form.SetPreview(individual)</span>
-                            </button>
+                            ExerciseSetup.Stage stage = _form.Stages[i];
+                            <SetCount Label="@($"Ступень {i + 1} · {stage.Reps} повт.")" @bind-Value="stage.Sets" />
                         }
                     }
                     else
                     {
-                        <div class="wizard-pair">
-                            <label>Подходов <input type="number" min="1" inputmode="numeric" @bind="_form.Sets" /></label>
-                        </div>
+                        <SetCount Label="@(IsCycle ? "На каждой ступени" : "Число подходов")" @bind-Value="_form.Sets" />
                     }
+                    <small class="muted">Разминка не учитывается. @(IsCycle ? "Число повторов можно изменить на следующем шаге." : "")</small>
                     <strong>Отдых между подходами</strong>
                     <div class="wizard-options">
                         @foreach (int seconds in RestOptions)

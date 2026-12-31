@@ -110,9 +110,6 @@ public sealed class ExerciseSetup
     private int SuggestedSets(int index) => _chosenSets || _original?.SetsByStage != null
         ? Stages[index].Sets : Sets + (index * 2 >= Stages.Count ? 1 : 0);
 
-    public string SetPreview(bool individual) => string.Join(" → ", Stages.Select((stage, index) =>
-        $"{(individual ? SuggestedSets(index) : Sets)} × {stage.Reps}"));
-
     public void SelectSets(bool individual)
     {
         if (individual == IndividualSets)
@@ -148,7 +145,7 @@ public sealed class ExerciseSetup
         {
             return "Отдых не может быть отрицательным. Укажите 0, чтобы отключить таймер.";
         }
-        if (Mode != CYCLE && Sets < 1)
+        if (Mode == CYCLE && IndividualSets ? Stages.Any(s => s.Sets < 1) : Sets < 1)
         {
             return "Нужен хотя бы один рабочий подход.";
         }
