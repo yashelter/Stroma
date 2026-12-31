@@ -100,51 +100,54 @@ public sealed class AppUpdateService
         Changed?.Invoke();
     }
 
-    internal void ReportInstallation(string message)
-    {
-        Status = message;
-        Changed?.Invoke();
-    }
+    private ReleaseAsset? _downloaded;
+    private static string UpdateFolder => Path.Combine(FileSystem.CacheDirectory, "updates");
+
+    public bool ReadyToInstall => Available is { } update && _downloaded == update.Asset &&
+        File.Exists(Path.Combine(UpdateFolder, update.Asset.Name));
 
     public async Task DownloadAndInstallAsync(CancellationToken ct = default)
     {
         AvailableUpdate? update = Available;
         if (update == null || IsBusy || IsChecking) { return; }
 
-        string folder = Path.Combine(FileSystem.CacheDirectory, "updates");
+        string folder = UpdateFolder;
         string path = Path.Combine(folder, update.Asset.Name);
+        bool ready = ReadyToInstall;
         IsBusy = true;
-        Status = "Скачиваем обновление…";
+        const string OPENING = "Открываем установщик…";
+        Status = ready ? OPENING : "Скачиваем обновление…";
         Changed?.Invoke();
         Progress<int>? progress = null;
         try
         {
-            if (Directory.Exists(folder))
+            if (!ready)
             {
-                foreach (string old in Directory.GetFiles(folder)) { File.Delete(old); }
-            }
-
-            progress = new Progress<int>(percent =>
-            {
-                if (progress == null)
+                _downloaded = null;
+                if (Directory.Exists(folder))
                 {
-                    return;
+                    foreach (string old in Directory.GetFiles(folder)) { File.Delete(old); }
                 }
-                DownloadPercent = percent;
-                Changed?.Invoke();
-            });
-            await UpdateChecker.DownloadAsync(Http, update.Asset, path, progress, ct);
 
-            progress = null;
-            DownloadPercent = null;
-            const string PREPARING = "Готовим установку…";
-            Status = PREPARING;
-            Changed?.Invoke();
-            string? error = await _installer.InstallAsync(path, ct);
-            if (Status == PREPARING)
-            {
-                Status = error ?? "Подтвердите установку в системном окне.";
+                progress = new Progress<int>(percent =>
+                {
+                    if (progress == null)
+                    {
+                        return;
+                    }
+                    DownloadPercent = percent;
+                    Changed?.Invoke();
+                });
+                await UpdateChecker.DownloadAsync(Http, update.Asset, path, progress, ct);
+
+                progress = null;
+                DownloadPercent = null;
+                _downloaded = update.Asset;
+                Status = OPENING;
+                Changed?.Invoke();
             }
+            string? error = await _installer.InstallAsync(path, ct);
+            Status = error ?? "Файл передан системному установщику.";
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

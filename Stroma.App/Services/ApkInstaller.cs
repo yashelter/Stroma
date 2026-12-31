@@ -1,77 +1,60 @@
 #if ANDROID
-using Android.App;
 using Android.Content;
-using Android.Content.PM;
 using Android.Provider;
-using Stroma.App.Platforms.Android;
+using FileProvider = AndroidX.Core.Content.FileProvider;
 #endif
 
 namespace Stroma.App.Services;
 
 public sealed class ApkInstaller : IApkInstaller
 {
+#if ANDROID
+    private const string APK_TYPE = "application/vnd.android.package-archive";
+    private const string PROVIDER_SUFFIX = ".fileProvider";
+#endif
+
     public Task<string?> InstallAsync(string apkPath, CancellationToken ct = default)
     {
 #if ANDROID
-        return Task.Run<string?>(async () =>
+        return MainThread.InvokeOnMainThreadAsync<string?>(() =>
         {
+            ct.ThrowIfCancellationRequested();
+            if (Platform.CurrentActivity is not { IsFinishing: false, IsDestroyed: false, HasWindowFocus: true } activity)
+            {
+                return "Обновление скачано. Вернитесь в Stroma и нажмите «Установить».";
+            }
+
             try
             {
-                Context context = global::Android.App.Application.Context;
-                PackageManager pm = context.PackageManager!;
-
-                if (!pm.CanRequestPackageInstalls())
+                if (!activity.PackageManager!.CanRequestPackageInstalls())
                 {
-                    Intent settings = new(Settings.ActionManageUnknownAppSources, global::Android.Net.Uri.Parse("package:" + context.PackageName));
-                    settings.AddFlags(ActivityFlags.NewTask);
-                    context.StartActivity(settings);
-                    return "Разрешите установку из этого приложения в настройках и нажмите «Обновить» ещё раз.";
+                    using Intent settings = new(Settings.ActionManageUnknownAppSources,
+                        global::Android.Net.Uri.Parse("package:" + activity.PackageName));
+                    activity.StartActivity(settings);
+                    return "Разрешите установку из Stroma, вернитесь и нажмите «Установить».";
                 }
 
-                PackageInstaller installer = pm.PackageInstaller;
-                PackageInstaller.SessionParams parameters = new(PackageInstallMode.FullInstall);
-                int sessionId = installer.CreateSession(parameters);
-                try
+                using Java.IO.File apk = new(apkPath);
+                using global::Android.Net.Uri? uri = FileProvider.GetUriForFile(activity, activity.PackageName + PROVIDER_SUFFIX, apk);
+                if (uri == null)
                 {
-                    using PackageInstaller.Session session = installer.OpenSession(sessionId);
-                    long length = new FileInfo(apkPath).Length;
-                    using (FileStream input = File.OpenRead(apkPath))
-                    using (Stream output = session.OpenWrite("stroma-update", 0, length))
-                    {
-                        await input.CopyToAsync(output, ct);
-                        await output.FlushAsync(ct);
-                        session.Fsync(output);
-                    }
-
-                    Intent resultIntent = new(context, typeof(InstallResultReceiver));
-                    resultIntent.SetAction(InstallResultReceiver.Action);
-                    PendingIntentFlags flags = PendingIntentFlags.UpdateCurrent;
-                    if (OperatingSystem.IsAndroidVersionAtLeast(31))
-                    {
-                        flags |= PendingIntentFlags.Mutable;
-                    }
-                    PendingIntent pending = PendingIntent.GetBroadcast(
-                        context, sessionId, resultIntent, flags)!;
-                    ct.ThrowIfCancellationRequested();
-                    session.Commit(pending.IntentSender!);
+                    return "Не удалось передать файл обновления установщику.";
                 }
-                catch
-                {
-                    installer.AbandonSession(sessionId);
-                    throw;
-                }
+                using Intent view = new(Intent.ActionView);
+                view.SetDataAndType(uri, APK_TYPE);
+                view.AddFlags(ActivityFlags.GrantReadUriPermission);
+                activity.StartActivity(view);
                 return null;
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            catch (ActivityNotFoundException)
             {
-                throw;
+                return "Не удалось открыть системный установщик Android. Проверьте, включён ли он.";
             }
-            // PackageInstaller exceptions must be converted to UI status at this platform boundary.
-            catch (Exception ex)
+            catch (Java.Lang.SecurityException)
             {
-                return "Не удалось запустить установку: " + ex.Message;
+                return "Android запретил открытие APK. Проверьте разрешение на установку приложений из Stroma.";
             }
-        }, ct);
+        });
 #else
         return Task.Run<string?>(async () =>
         {

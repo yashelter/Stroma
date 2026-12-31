@@ -172,7 +172,7 @@
                             <ActionButton Class="wide primary" OnClick="() => Updates.CheckAsync(manual: true)">Проверить обновления</ActionButton>
                             @if (Updates.Available != null)
                             {
-                                <ActionButton Class="primary" OnClick="() => Updates.DownloadAndInstallAsync()">Скачать и установить @Updates.Available.Tag</ActionButton>
+                                <ActionButton Class="primary" OnClick="() => Updates.DownloadAndInstallAsync()">@(Updates.ReadyToInstall ? "Установить" : "Скачать и установить") @Updates.Available.Tag</ActionButton>
                             }
                         </div>
                         @if (!string.IsNullOrEmpty(Updates.Status))

@@ -24,7 +24,7 @@
                         }
                     </span>
                     <div class="actions" style="margin:0;">
-                        <button class="primary small" @onclick="() => Updates.DownloadAndInstallAsync()">Обновить</button>
+                        <button class="primary small" @onclick="() => Updates.DownloadAndInstallAsync()">@(Updates.ReadyToInstall ? "Установить" : "Обновить")</button>
                         <button class="small quiet" style="color:#fff;" @onclick="Updates.Dismiss">Позже</button>
                     </div>
                 </div>

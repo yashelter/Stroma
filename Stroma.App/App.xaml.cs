@@ -1,14 +1,9 @@
-using Stroma.App.Services;
-
 namespace Stroma.App;
 
 public partial class App : Application
 {
-    internal AppUpdateService Updates { get; }
-
-    public App(AppUpdateService updates)
+    public App()
     {
-        Updates = updates;
         InitializeComponent();
     }
 
