@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 414 162" aria-hidden="true">
+    <defs>
+      <linearGradient id="si-shirt" x1="0" x2="0.35" y1="0" y2="1">
+        <stop stop-color="#378cff"/><stop offset="1" stop-color="#1157ca"/>
+      </linearGradient>
+      <linearGradient id="si-mat"><stop stop-color="#518def"/><stop offset="1" stop-color="#89b8ff"/></linearGradient>
+    </defs>
+    <circle cx="224" cy="127" r="115" fill="#78a8ff" opacity=".15"/>
+    <circle cx="224" cy="127" r="94" fill="#8fb9ff" opacity=".23"/>
+    <path d="M17 128Q45 57 115 38M326 47q46 32 60 81" fill="none" stroke="#88acdf" opacity=".34" stroke-width="1.3" stroke-dasharray="4 7"/>
+    <path d="m51 37 15 0m-7.5-7.5v15m288 13h12m-6-6v12" fill="none" stroke="#6295df" stroke-width="2.4" stroke-linecap="round" opacity=".55"/>
+    <circle cx="306" cy="21" r="4" fill="#5a96f3" opacity=".54"/>
+    <circle cx="32" cy="95" r="3" fill="#5a96f3" opacity=".54"/>
+    <path d="M21 136h371" stroke="#507ec2" opacity=".38" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="M31 132h348l14 7H19z" fill="#4785e3"/>
+    <path d="M31 129h346l16 7H19z" fill="url(#si-mat)"/>
+    <ellipse cx="204" cy="131" rx="161" ry="3" fill="#154797" opacity=".35"/>
+    <g stroke-linejoin="round" stroke-linecap="round">
+      <path d="m111 60 15 9-14 48 4 7q-2 6-10 6H68q-7 0-5-6l12-5 24-2Z" fill="#bf6445"/>
+      <path d="m235 66 64 26 45 15-1 12-56-10-60-17Z" fill="#c56b4a"/>
+      <path d="m326 99 24 6-3 15-23-5z" fill="#e1edff"/>
+      <path d="m345 104 8-1 13 3-7 24h-20l-1-5 7-5-4-7z" fill="#284784"/>
+      <path d="m366 106-6 24h-22" stroke="#f4f8ff" stroke-width="3" fill="none"/>
+      <path d="m199 58 34-1 38 18-7 28-36-5-28-11z" fill="#0b2148"/>
+      <path d="m244 72 43 23q9-1 17 2l37 12-4 14-50-10-49-16z" fill="#f3a570"/>
+      <path d="m242 94 48 15 38 8-4 5-43-10-42-13z" fill="#df8057"/>
+      <path d="m313 100 29 9-5 15-29-7z" fill="#f9fcff"/>
+      <path d="m316 103-3 13m7-12-3 13" stroke="#3b7dea" stroke-width="2"/>
+      <path d="M337 105q7-3 14 2l-4 22h-22q-5-4 4-9l2-8q3-5 6-7" fill="#1763d5"/>
+      <path d="m343 107 7 1-4 19-9 1z" fill="#0d3d9b"/>
+      <path d="m327 121 8 1m-4-6 6 1" stroke="#afd0ff" stroke-width="2.6"/>
+      <path d="m352 107-5 23h-24" stroke="#fff" stroke-width="3.6" fill="none"/>
+      <path d="M186 51q42-3 54 7l26 24-12 26-44-13-31-10z" fill="#162e59"/>
+      <path d="M194 58q30 10 54 31l-9 10-44-11z" fill="#203f77"/>
+      <path d="m259 79-11 25" stroke="#4f6895" stroke-width="2"/>
+      <path d="M111 45q-9 4-17-2L81 61l20 12 23-8z" fill="#d97850"/>
+      <path d="M75 41q-12 11-2 23l1 7 5-1 10 6q4 1 7-5l7-21z" fill="#f4a570"/>
+      <path d="M73 56q-12-3-7-13 3-4 8-4 0-8 12-7 10-5 15 4 8 1 6 10l-6 12-7 4-3-9-5 4-4-10z" fill="#15294e"/>
+      <path d="M68 45q5-1 10-6 7-5 14-3" stroke="#2d4876" stroke-width="2.5" fill="none"/>
+      <path d="M87 59q2-9 7-4 4 5-3 8" fill="#f5ab77"/>
+      <path d="m78 58 2 3" stroke="#1b304e" stroke-width="2"/>
+      <path d="M108 43q18-11 43-3l29 5 25 3-9 48-38-2q-29-2-49-14l-11-8q14-12 10-29Z" fill="url(#si-shirt)"/>
+      <path d="m129 61 19 14 39 5-14 4 23 5-1 8-43-4-36-10z" fill="#104cbd"/>
+      <path d="M124 43q12-4 25 0l38 6" fill="none" stroke="#6aaaff" stroke-width="3"/>
+      <path d="m154 54 34 8-20 1z" fill="#498efd"/>
+      <path d="m109 68 23 6-18 50q-1 8-10 8l-49-1-11 1q-5-2 0-7l10-6 11 2 32-6z" fill="#f6ad79"/>
+      <path d="m103 77 5-7 22 5-4 12-15 1-6 26-8 2z" fill="#db794e"/>
+      <path d="M57 128h40q9 0 17-11v8q-2 7-10 7l-54-1z" fill="#eb905f"/>
+      <path d="M101 72q3-27 21-27 20 1 16 24l-4 16z" fill="#2479f4"/>
+      <path d="m103 68 32 12-1 5-33-12z" fill="#71adff"/>
+    </g>
+  </svg>

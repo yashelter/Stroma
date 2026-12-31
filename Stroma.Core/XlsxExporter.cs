@@ -81,7 +81,7 @@ public static class XlsxExporter
         {
             List<object?[]> exerciseRows = new()
             {
-                new object?[] { "Ключ", "Упражнение", "Режим", "Единица нагрузки", "Подходы", "Повторы по ступеням", "Шаг веса", "Цикл", "Ступень", "Начальный вес цикла", "Целевой вес", "Целевые повторы", "Целевое время, с", "Целевая дистанция, м", "Подходы по ступеням" }
+                new object?[] { "Ключ", "Упражнение", "Режим", "Единица нагрузки", "Подходы", "Повторы по ступеням", "Шаг веса", "Цикл", "Ступень", "Начальный вес цикла", "Целевой вес", "Целевые повторы", "Целевое время, с", "Целевая дистанция, м", "Подходы по ступеням", "Интервалы" }
             };
             foreach (PoolExercise exercise in training.Exercises)
             {
@@ -95,7 +95,8 @@ public static class XlsxExporter
                 exerciseRows.Add([exercise.Key, exercise.Name, exercise.Mode, exercise.LoadUnit, plan.Sets,
                     metric ? null : stageOrRange, metric ? null : exercise.Step, plan.ExerciseCycle, plan.ExerciseStage,
                     cycleStart, metric ? null : plan.Weight, targetReps, plan.TargetDurationSeconds, plan.TargetDistance,
-                    exercise.Mode == TrainingProgression.CYCLE ? string.Join(", ", exercise.CycleSets()) : null]);
+                    exercise.Mode == TrainingProgression.CYCLE ? string.Join(", ", exercise.CycleSets()) : null,
+                    string.Join(", ", (plan.Intervals ?? []).Select(b => $"{b.Name} {b.Seconds} с (+{b.Step})"))]);
             }
             List<object?[]> templateRows = new()
             {
@@ -134,7 +135,7 @@ public static class XlsxExporter
 
         List<object?[]> setRows = new()
         {
-            new object?[] { "ID подхода", "ID тренировки", "Дата", "ID упражнения", "Упражнение", "Вес", "Повторения", "Разминка", "Боль", "Ошибка техники", "Длительность, с", "Дистанция, м", "Ключ упражнения", "Единица нагрузки", "Цикл упражнения", "Ступень упражнения" }
+            new object?[] { "ID подхода", "ID тренировки", "Дата", "ID упражнения", "Упражнение", "Вес", "Повторения", "Разминка", "Боль", "Ошибка техники", "Длительность, с", "Дистанция, м", "Ключ упражнения", "Единица нагрузки", "Цикл упражнения", "Ступень упражнения", "Интервалы, с" }
         };
         foreach (WorkoutDocument w in data.Workouts.OrderByDescending(x => x.StartedAt))
         {
@@ -145,7 +146,8 @@ public static class XlsxExporter
                 string? unit = plan?.ProgressRevision.HasValue == true ? plan.LoadUnit : data.Profile?.Units;
                 setRows.Add([s.Id.ToString(), w.Id.ToString(), w.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
                     s.ExerciseId.ToString(), plan?.Name ?? "Неизвестно", s.Weight, s.Reps, s.Warmup, s.Pain, s.TechniqueIssue,
-                    s.DurationSeconds, s.Distance, key, unit, plan?.ExerciseCycle, plan?.ExerciseStage]);
+                    s.DurationSeconds, s.Distance, key, unit, plan?.ExerciseCycle, plan?.ExerciseStage,
+                    string.Join(", ", (plan?.Intervals ?? []).Zip(s.IntervalSeconds ?? [], (b, t) => $"{b.Name} {t}/{b.Seconds}"))]);
             }
         }
         sheets.Add(("Подходы", setRows));

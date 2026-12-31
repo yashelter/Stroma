@@ -20,6 +20,17 @@
                 <strong>@TrainingTargetText.Plan(plan)</strong>
                 <small>@(plan.SessionOnly ? "Разовая цель · " : "")@(Item.PerDumbbell ? "За одну гантель · " : "")@(Item.RestSeconds > 0 ? $"Отдых {Item.RestSeconds} с" : "Без таймера")</small>
             </div>
+            @if (plan.Intervals is { } intervals)
+            {
+                <strong>Один подход · @TimedInterval.Format(intervals.Sum(b => b.Seconds))</strong>
+                @foreach (TimedInterval b in intervals)
+                {
+                    <div class="wizard-line">
+                        <span>@b.Name @(b.Rest ? "· отдых" : "")</span>
+                        <strong>@TimedInterval.Format(b.Seconds) @(b.Step > 0 ? $"(+{b.Step} с)" : "")</strong>
+                    </div>
+                }
+            }
             @if (!plan.IncreaseAllowed && !plan.SessionOnly)
             {
                 <small class="muted">На время адаптации или разгрузки повышение нагрузки приостановлено.</small>

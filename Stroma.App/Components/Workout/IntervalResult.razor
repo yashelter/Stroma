@@ -1,0 +1,15 @@
+@if (Plan?.Intervals is { } blocks && Set.IntervalSeconds is { } actual && blocks.Count == actual.Count)
+{
+    <details class="interval-result">
+        <summary>@(Number > 0 ? $"Подход {Number} · " : "")@(TimedInterval.MetTargets(blocks, Set) ? "✓ Все интервалы" : "Неполный подход") · @TimedInterval.Format(Set.DurationSeconds ?? 0)</summary>
+        @for (int i = 0; i < blocks.Count; i++)
+        {
+            <div class="wizard-line"><span>@blocks[i].Name @(blocks[i].Rest ? "· отдых" : "")</span><strong>@actual[i] / @blocks[i].Seconds с</strong></div>
+        }
+    </details>
+}
+@code {
+    [Parameter] public int Number { get; set; }
+    [Parameter] public ExercisePlan? Plan { get; set; }
+    [Parameter, EditorRequired] public SetInput Set { get; set; } = default!;
+}

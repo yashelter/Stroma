@@ -1,0 +1,114 @@
+<div class="wizard-options">
+    <button aria-pressed="@(!Form.UseIntervals ? "true" : "false")" @onclick="() => Form.UseIntervals = false">Обычный</button>
+    <button aria-pressed="@(Form.UseIntervals ? "true" : "false")" @onclick="EnableIntervals">Интервальный</button>
+</div>
+<strong>Прогрессия времени</strong>
+<div class="wizard-options">
+    <button aria-pressed="@(!Form.ProgressTime ? "true" : "false")" @onclick="() => Form.ProgressTime = false">Фиксированная</button>
+    <button aria-pressed="@(Form.ProgressTime ? "true" : "false")" @onclick="() => Form.ProgressTime = true">С прибавкой</button>
+</div>
+@if (!Form.UseIntervals)
+{
+    <div class="wizard-pair">
+        <label>Время, с <input type="number" min="1" @bind="Form.Seconds" /></label>
+        @if (Form.ProgressTime)
+        {
+            <label>Прибавка, с <input type="number" min="0" @bind="Form.SecondsStep" /></label>
+        }
+    </div>
+    <small class="muted">@(Form.ProgressTime ? "Прибавим время после выполнения всех подходов." : "Время каждого подхода останется прежним.")</small>
+}
+else
+{
+    <p class="muted">Все интервалы подряд — один подход. Нажмите на строку, чтобы изменить время или порядок.</p>
+    @for (int i = 0; i < Blocks.Count; i++)
+    {
+        int index = i;
+        TimedInterval b = Blocks[i];
+        @if (index != _editing)
+        {
+            <button class="interval-line" @onclick="() => _editing = index">
+                <span>@(index + 1)</span><strong>@b.Name</strong>
+                <small>@(b.Rest ? "Отдых" : !Form.ProgressTime || b.Step == 0 ? "" : $"+{b.Step} с")</small>
+                <b>@TimedInterval.Format(b.Seconds)</b> ›
+            </button>
+        }
+        else
+        {
+            <div class="interval-edit" @key="index">
+                <div class="wizard-options">
+                    <button aria-pressed="@(!b.Rest ? "true" : "false")" @onclick="() => Blocks[index] = b with { Rest = false }">Выполнение</button>
+                    <button aria-pressed="@(b.Rest ? "true" : "false")" @onclick="() => Blocks[index] = b with { Rest = true, Step = 0 }">Отдых</button>
+                </div>
+                <label>Название <input maxlength="80" @bind:get="b.Name" @bind:set="value => Blocks[index] = b with { Name = value ?? string.Empty }" /></label>
+                <div class="wizard-pair">
+                    <label>Время, с <input type="number" min="1" @bind:get="b.Seconds" @bind:set="(int value) => Blocks[index] = b with { Seconds = value }" /></label>
+                    @if (!b.Rest && Form.ProgressTime)
+                    {
+                        <label>Прибавка, с <input type="number" min="0" @bind:get="b.Step" @bind:set="(int value) => Blocks[index] = b with { Step = value }" /></label>
+                    }
+                </div>
+                <div class="wizard-options">
+                    @foreach (int preset in Presets)
+                    {
+                        <button @onclick="() => Blocks[index] = b with { Seconds = preset }">@TimedInterval.Format(preset)</button>
+                    }
+                </div>
+                <div class="actions">
+                    <button aria-label="Выше" disabled="@(index == 0)" @onclick="() => Move(index, -1)">↑</button>
+                    <button aria-label="Ниже" disabled="@(index == Blocks.Count - 1)" @onclick="() => Move(index, 1)">↓</button>
+                    <button @onclick="() => Duplicate(index)">Копия</button>
+                    <button class="danger" @onclick="() => { Blocks.RemoveAt(index); _editing = -1; }">Удалить</button>
+                </div>
+                <button @onclick="() => _editing = -1">Готово</button>
+            </div>
+        }
+    }
+    <button class="wide" @onclick="Add">＋ Добавить интервал</button>
+    @if (Form.ProgressTime)
+    {
+        <small class="muted">Прибавка применяется после выполнения всех рабочих интервалов во всех подходах. Для фиксированного времени оставьте 0.</small>
+    }
+    @if (TimedInterval.Valid(Blocks))
+    {
+        <div class="wizard-target">
+            <strong>Подход · @TimedInterval.Format(Blocks.Sum(b => b.Seconds))</strong>
+            <small>Без отдыха · @TimedInterval.Format(TimedInterval.Work(Blocks)) → @TimedInterval.Format(TimedInterval.Work(Blocks) + (Form.ProgressTime ? Blocks.Sum(b => b.Step) : 0))</small>
+        </div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ExerciseSetup Form { get; set; } = default!;
+    private static readonly int[] Presets = [10, 30, 45, 60];
+    private List<TimedInterval> Blocks => Form.Intervals;
+    private int _editing = -1;
+
+    private void EnableIntervals()
+    {
+        Form.UseIntervals = true;
+        if (Blocks.Count == 0)
+        {
+            Blocks.Add(new TimedInterval(Form.Name, Form.Seconds, Form.SecondsStep));
+            _editing = 0;
+        }
+    }
+
+    private void Add()
+    {
+        _editing = Blocks.Count;
+        Blocks.Add(new TimedInterval($"Интервал {_editing + 1}", Form.Seconds));
+    }
+
+    private void Duplicate(int index)
+    {
+        _editing = index + 1;
+        Blocks.Insert(_editing, Blocks[index]);
+    }
+
+    private void Move(int index, int delta)
+    {
+        _editing = index + delta;
+        (Blocks[index], Blocks[_editing]) = (Blocks[_editing], Blocks[index]);
+    }
+}

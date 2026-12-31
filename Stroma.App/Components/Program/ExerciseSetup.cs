@@ -46,6 +46,9 @@ public sealed class ExerciseSetup
         ManualReps = exercise?.Mode == MANUAL ? exercise.RepsByStage![0] : DEFAULT_MANUAL_REPS;
         Seconds = exercise?.DurationSeconds ?? DEFAULT_SECONDS;
         SecondsStep = exercise?.DurationStep ?? DEFAULT_SECONDS_STEP;
+        UseIntervals = exercise?.Intervals != null;
+        ProgressTime = SecondsStep > 0;
+        Intervals = exercise?.Intervals?.ToList() ?? [];
         Meters = exercise?.Distance ?? DEFAULT_METERS;
         MetersStep = exercise?.DistanceStep ?? DEFAULT_METERS_STEP;
         IndividualSets = exercise?.SetsByStage != null;
@@ -70,6 +73,9 @@ public sealed class ExerciseSetup
     public int MinReps { get; set; }
     public int MaxReps { get; set; }
     public int ManualReps { get; set; }
+    public bool ProgressTime { get; set; }
+    public bool UseIntervals { get; set; }
+    public List<TimedInterval> Intervals { get; }
     public int Seconds { get; set; }
     public int SecondsStep { get; set; }
     public decimal Meters { get; set; }
@@ -153,7 +159,11 @@ public sealed class ExerciseSetup
     {
         if (Mode == DURATION)
         {
-            return Seconds > 0 && SecondsStep > 0 ? null : "Время и шаг должны быть больше нуля.";
+            if (UseIntervals)
+            {
+                return TimedInterval.Valid(Intervals) ? null : "Укажите названия, время и хотя бы один рабочий интервал. Весь подход с прибавкой — до 24 часов.";
+            }
+            return Seconds > 0 && (!ProgressTime || SecondsStep >= 0) ? null : "Укажите время больше нуля и прибавку от нуля.";
         }
         if (Mode == DISTANCE)
         {
@@ -200,6 +210,9 @@ public sealed class ExerciseSetup
 
     public PoolExercise Build()
     {
+        List<TimedInterval>? blocks = Mode == DURATION && UseIntervals
+            ? Intervals.Select(b => ProgressTime ? b : b with { Step = 0 }).ToList() : null;
+        int durationStep = Mode == DURATION && !ProgressTime ? 0 : blocks?.Sum(b => b.Step) ?? SecondsStep;
         bool strength = Mode is CYCLE or DOUBLE or MANUAL;
         bool individual = Mode == CYCLE && IndividualSets;
         return new PoolExercise(ExerciseKey, Name.Trim(), individual ? Stages[0].Sets : Sets,
@@ -211,11 +224,11 @@ public sealed class ExerciseSetup
                 _ => null
             },
             Rest, Mode == DURATION ? TIME : Unit, Mode,
-            Mode == DURATION ? Seconds : null, SecondsStep,
+            Mode == DURATION ? blocks == null ? Seconds : TimedInterval.Work(blocks) : null, durationStep,
             Mode == DISTANCE ? Meters : null, MetersStep,
             strength && !IsBodyweight && PerDumbbell, Notes?.Trim(),
             Mode == DOUBLE ? MinReps : null, Mode == DOUBLE ? MaxReps : null,
             string.IsNullOrWhiteSpace(Muscles) ? null : Muscles.Trim(),
-            individual ? Stages.Select(s => s.Sets).ToList() : null);
+            individual ? Stages.Select(s => s.Sets).ToList() : null, blocks);
     }
 }

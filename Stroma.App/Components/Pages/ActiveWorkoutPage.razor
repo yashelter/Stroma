@@ -129,7 +129,11 @@
     private Guid? _visibleExercise;
     private bool _disposed, _readyToFinish;
 
-    protected override void OnInitialized() => State.StateChanged += OnStateChanged;
+    protected override void OnInitialized()
+    {
+        ActiveInterval.Restore(State);
+        State.StateChanged += OnStateChanged;
+    }
 
     private void OnStateChanged() => _ = RefreshAsync();
 
@@ -171,6 +175,10 @@
 
     private void Select(int index)
     {
+        if (RestAlerts.Pending)
+        {
+            RestAlerts.Clear();
+        }
         Index = index;
         _savedId = null;
         State.ShowAllExercises = false;

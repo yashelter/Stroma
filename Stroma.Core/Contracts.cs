@@ -33,7 +33,8 @@ public sealed record ExercisePlan(
     int? ExerciseCycle = null,
     int? ExerciseStage = null,
     string? Muscles = null,
-    bool SessionOnly = false
+    bool SessionOnly = false,
+    List<TimedInterval>? Intervals = null
 );
 
 public sealed record SessionTarget(decimal Weight, int Sets, int Reps);
@@ -63,7 +64,8 @@ public sealed record SetInput(
     int? DurationSeconds = null,
     decimal? Distance = null,
     DateTimeOffset? RecordedAt = null,
-    int? Rir = null
+    int? Rir = null,
+    List<int>? IntervalSeconds = null
 );
 
 public sealed record WorkoutDocument(

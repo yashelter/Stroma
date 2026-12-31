@@ -19,7 +19,8 @@ public sealed record PoolExercise(
     int? MinReps = null,
     int? MaxReps = null,
     string? Muscles = null,
-    List<int>? SetsByStage = null)
+    List<int>? SetsByStage = null,
+    List<TimedInterval>? Intervals = null)
 {
     internal IEnumerable<int> CycleSets() => SetsByStage ?? Enumerable.Repeat(Sets, RepsByStage?.Count ?? 0);
 }

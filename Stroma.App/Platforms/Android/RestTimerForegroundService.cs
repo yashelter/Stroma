@@ -41,7 +41,7 @@ public sealed class RestTimerForegroundService : Service
         {
             if (valid)
             {
-                NotifyFinished();
+                NotifyFinished(endUtc);
             }
             StopTimer();
             return StartCommandResult.NotSticky;
@@ -63,14 +63,18 @@ public sealed class RestTimerForegroundService : Service
                 await Task.Delay(remaining, ct);
             }
             ct.ThrowIfCancellationRequested();
-            NotifyFinished();
+            NotifyFinished(endUtc);
             StopTimer();
         }
         catch (System.OperationCanceledException) { }
     }
 
-    private void NotifyFinished()
+    private void NotifyFinished(DateTimeOffset deadline)
     {
+        if (Services.RestAlerts.Deadline != deadline.UtcTicks)
+        {
+            return;
+        }
         if (Services.RestAlerts.TrySend())
         {
             return;
@@ -149,6 +153,7 @@ public sealed class RestTimerForegroundService : Service
             .SetUsesChronometer(true)!
             .SetChronometerCountDown(true)!
             .SetSmallIcon(global::Android.Resource.Drawable.IcLockIdleAlarm)!
+            .SetLocalOnly(true)!
             .SetOngoing(true)!
             .SetOnlyAlertOnce(true)!
             .SetContentIntent(pending)!

@@ -65,6 +65,15 @@
                     <span class="badge warn" style="margin-left:.3rem;">Плато</span>
                 }
                 <small class="muted">@rec.Reason</small>
+                @if (item.Intervals != null)
+                {
+                    List<SetInput> results = workout.Sets.Where(s => s.ExerciseId == item.Id && !s.Warmup).ToList();
+                    <p>Работа · @TimedInterval.Format(results.Sum(s => s.DurationSeconds ?? 0)) из @TimedInterval.Format(item.Sets * (item.TargetDurationSeconds ?? 0))</p>
+                    @for (int i = 0; i < results.Count; i++)
+                    {
+                        <IntervalResult Plan="item" Set="results[i]" Number="@(i + 1)" />
+                    }
+                }
             </div>
             <div>
                 @if (applied)

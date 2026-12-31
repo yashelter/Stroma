@@ -86,10 +86,12 @@ public sealed class XlsxExporterTests
         TrainingLibrary training = new([press, curl], [], new() { [press.Key] = new(Stage: 1) });
         SportBackup backup = new(2, DateTimeOffset.UtcNow, null, [], [], [], [], [], [], training);
         List<object?[]> rows = XlsxExporter.BuildSheets(backup).Single(s => s.Name == "Упражнения").Rows;
-        Assert.Equal("Подходы по ступеням", rows[0][^1]);
+        int stages = Array.IndexOf(rows[0], "Подходы по ступеням");
+        Assert.True(stages >= 0);
+        Assert.Contains("Интервалы", rows[0]);
         Assert.Equal(4, rows[1][4]);
-        Assert.Equal("2, 4", rows[1][^1]);
-        Assert.Equal("2, 2", rows[2][^1]);
+        Assert.Equal("2, 4", rows[1][stages]);
+        Assert.Equal("2, 2", rows[2][stages]);
     }
 
     [Fact]

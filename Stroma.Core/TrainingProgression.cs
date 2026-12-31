@@ -10,6 +10,9 @@ public static class TrainingProgression
 
     public static ExercisePlan Resolve(PoolExercise exercise, ExerciseProgress progress)
     {
+        int increases = exercise.DurationStep > 0 && progress.DurationSeconds is int current && exercise.DurationSeconds is int initial
+            ? Math.Max(0, (current - initial) / exercise.DurationStep) : 0;
+        List<TimedInterval>? intervals = exercise.Intervals?.Select(b => b with { Seconds = b.Seconds + increases * b.Step }).ToList();
         bool isDouble = exercise.Mode == DOUBLE;
         int minReps = isDouble
             ? (exercise.MinReps ?? 8)
@@ -26,7 +29,7 @@ public static class TrainingProgression
             PerDumbbell: exercise.PerDumbbell, Notes: exercise.Notes, ProgressRevision: progress.Revision,
             ExerciseCycle: exercise.Mode == CYCLE ? progress.Cycle : null,
             ExerciseStage: exercise.Mode == CYCLE ? progress.Stage + 1 : null,
-            Muscles: exercise.Muscles);
+            Muscles: exercise.Muscles, Intervals: intervals);
     }
 
     public static ExerciseProgress ChangeWorkingWeight(PoolExercise exercise, ExerciseProgress progress, decimal weight)
@@ -91,7 +94,10 @@ public static class TrainingProgression
         List<SetInput> planned = working.Take(plan.Sets).ToList();
         if (planned.Count < plan.Sets || planned.Any(s => s.Weight != plan.Weight))
         {
-            return (current with { Reason = "Для перехода нужны все рабочие подходы с целевым весом." }, null);
+            string reason = plan.ProgressionMode == DURATION
+                ? "Для повышения длительности завершите все рабочие подходы."
+                : "Для перехода нужны все рабочие подходы с целевым весом.";
+            return (current with { Reason = reason }, null);
         }
 
         ExerciseProgress next = progress with { Revision = progress.Revision + 1 };
@@ -210,6 +216,18 @@ public static class TrainingProgression
     {
         if (plan.ProgressionMode == DURATION)
         {
+            if (plan.DurationStep == 0)
+            {
+                return new(plan.Weight, "Фиксированная длительность. Повторите цель.");
+            }
+            if (plan.Intervals is { } blocks && working.Any(s => !TimedInterval.MetTargets(blocks, s)))
+            {
+                return new(plan.Weight, "Выполните каждый рабочий интервал полностью во всех подходах.");
+            }
+            if (plan.Intervals is { } targets && !TimedInterval.Valid(targets))
+            {
+                return new(plan.Weight, "Достигнут предел длительности подхода.");
+            }
             if (plan.TargetDurationSeconds is not > 0 || plan.DurationStep <= 0 || working.Any(s => !s.DurationSeconds.HasValue))
             {
                 return new(plan.Weight, "Недостаточно данных о длительности.");

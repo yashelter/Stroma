@@ -22,21 +22,40 @@
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V4m0 16h16M8 16v-4m5 4V8m5 8V5" /></svg>
         Прогресс
     </button>
-    <h2>Тренировки</h2>
+    <h2>Таймеры</h2>
+    <p class="muted">Подготовка перед подходом на время</p>
+    <div class="wizard-options">
+        @foreach (int seconds in PreparationOptions)
+        {
+            <button aria-pressed="@(RestAlerts.Preparation == seconds ? "true" : "false")" @onclick="() => RestAlerts.Preparation = seconds">@(seconds == 0 ? "Сразу" : $"{seconds} с")</button>
+        }
+    </div>
     @if (OperatingSystem.IsAndroid())
     {
-        <ActionButton Class="pref-switch" OnClick="ToggleAlertsAsync">
-            <span>Конец отдыха<small>Уведомление на телефон и подключённые часы после таймера</small></span>
+        <ActionButton Class="pref-switch" OnClick="() => ToggleAlertsAsync(false)">
+            <span>Конец отдыха<small>Уведомление после отдыха между подходами и упражнениями</small></span>
             <span class="pref-knob" role="switch" aria-label="Конец отдыха" aria-checked="@(RestAlerts.Enabled ? "true" : "false")"></span>
         </ActionButton>
-        @if (RestAlerts.Enabled)
+        <ActionButton Class="pref-switch" OnClick="() => ToggleAlertsAsync(true)">
+            <span>Смена интервала<small>Отправлять на часы уведомление о следующей позиции</small></span>
+            <span class="pref-knob" role="switch" aria-label="Смена интервала" aria-checked="@(RestAlerts.Intervals ? "true" : "false")"></span>
+        </ActionButton>
+        <button class="pref-switch" @onclick="() => RestAlerts.Sound = !RestAlerts.Sound">
+            <span>Звук таймера упражнения</span>
+            <span class="pref-knob" role="switch" aria-label="Звук интервалов" aria-checked="@(RestAlerts.Sound ? "true" : "false")"></span>
+        </button>
+        <button class="pref-switch" @onclick="() => RestAlerts.Vibrate = !RestAlerts.Vibrate">
+            <span>Вибрация таймера упражнения</span>
+            <span class="pref-knob" role="switch" aria-label="Вибрация интервалов" aria-checked="@(RestAlerts.Vibrate ? "true" : "false")"></span>
+        </button>
+        @if (RestAlerts.Enabled || RestAlerts.Intervals)
         {
             <p class="muted">В Huawei Health откройте «Устройства» → ваши часы → «Уведомления» и включите Stroma. Разрешите приложению доступ к уведомлениям.</p>
             <button class="quiet wide" @onclick="TestAlerts">Проверить уведомление</button>
         }
         @if (_alertsBlocked)
         {
-            <p role="alert">Разрешите уведомления Stroma и канал «Конец отдыха» в Android, затем повторите попытку.</p>
+            <p role="alert">Разрешите уведомления Stroma и выбранный канал в Android, затем повторите попытку.</p>
             <button class="quiet wide" @onclick="AppInfo.ShowSettingsUI">Открыть настройки Android</button>
         }
         else if (_alertSent)
@@ -44,6 +63,7 @@
             <small role="status">Уведомление отправлено. Проверьте телефон и часы.</small>
         }
     }
+    <h2>Тренировки</h2>
     <ActionButton Class="pref-switch" Disabled="_savingSetting" OnClick="() => SaveSettingAsync(ToggleAutoApplyAsync)">
         <span>Автоприменение<small>@(State.Profile.AutoApplyRecommendations ? "Новые цели сохраняются после занятия" : "Подтверждайте цели в итогах")</small></span>
         <span class="pref-knob" role="switch" aria-label="Автоприменение" aria-checked="@(State.Profile.AutoApplyRecommendations ? "true" : "false")"></span>
@@ -212,21 +232,23 @@
 @code {
     private bool _alertsBlocked, _alertSent;
 
-    private async Task ToggleAlertsAsync()
+    private static readonly int[] PreparationOptions = [0, 3, 5, 10];
+
+    private async Task ToggleAlertsAsync(bool interval)
     {
         _alertSent = false;
         _alertsBlocked = false;
-        if (RestAlerts.Enabled)
+        if (interval ? RestAlerts.Intervals : RestAlerts.Enabled)
         {
-            RestAlerts.Disable();
+            RestAlerts.Disable(interval);
             return;
         }
-        _alertsBlocked = !await RestAlerts.EnableAsync();
+        _alertsBlocked = !await RestAlerts.EnableAsync(interval);
     }
 
     private void TestAlerts()
     {
-        _alertSent = RestAlerts.TrySend(test: true);
+        _alertSent = RestAlerts.TrySend(test: true, interval: RestAlerts.Enabled ? null : "Проверка");
         _alertsBlocked = !_alertSent;
     }
 

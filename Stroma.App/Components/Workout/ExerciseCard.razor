@@ -141,14 +141,31 @@
         </div>
 
     }
-    @if (Exercise.ProgressionMode == "duration")
+    @if (Exercise.ProgressionMode == TrainingProgression.DURATION)
     {
-        <div class="inline-row" style="justify-content:space-between;margin:.4rem 0;">
-            <span>Фактическая длительность, с</span>
-            <button @onclick="() => Draft.DurationSeconds = Math.Max(0, (Draft.DurationSeconds ?? 0) - Exercise.DurationStep)">−</button>
-            <input type="number" min="0" step="any" class="compact-num" @bind="Draft.DurationSeconds" />
-            <button @onclick="() => Draft.DurationSeconds = (Draft.DurationSeconds ?? 0) + Exercise.DurationStep">+</button>
-        </div>
+        @if (!_editingSetId.HasValue && !isSkipped && Exercise.TargetDurationSeconds > 0)
+        {
+            <TimedSet Plan="Exercise" Draft="Draft" Number="@(workingCount + 1)" OnDone="CompleteSetAsync" />
+        }
+        <details open="@_editingSetId.HasValue" class="interval-result">
+            <summary>Записать вручную</summary>
+            @if (Exercise.Intervals is { } blocks && Draft.IntervalSeconds is { } times)
+            {
+                <IntervalInputs Blocks="blocks" Values="times" />
+            }
+            else
+            {
+                <label>Фактическая длительность, с <input type="number" min="1" @bind="Draft.DurationSeconds" /></label>
+            }
+            @if (!_editingSetId.HasValue)
+            {
+                <button class="wide" disabled="@(isSkipped || _savingSet)" @onclick="CompleteSetAsync">Записать подход</button>
+            }
+        </details>
+    }
+    else if (RestAlerts.Pending && !isSkipped && !_editingSetId.HasValue)
+    {
+        <button class="wide" @onclick="RestAlerts.Clear">Начать подход</button>
     }
     @if (Exercise.ProgressionMode == "distance")
     {
@@ -182,9 +199,12 @@
         {
             <p role="alert">Подход не записан. Проверьте, не пропущено ли упражнение.</p>
         }
-        <button class="@(Remaining == 0 && !_editingSetId.HasValue ? "wide" : "primary wide")" disabled="@(isSkipped || _savingSet)" @onclick="CompleteSetAsync">
-            @(_savingSet ? "Сохранение…" : _editingSetId.HasValue ? "Сохранить изменения" : Draft.Warmup ? "Записать разминку" : $"Записать подход {workingCount + 1}")
-        </button>
+        @if (Exercise.ProgressionMode != TrainingProgression.DURATION || _editingSetId.HasValue)
+        {
+            <button class="@(Remaining == 0 && !_editingSetId.HasValue ? "wide" : "primary wide")" disabled="@(isSkipped || _savingSet)" @onclick="CompleteSetAsync">
+                @(_savingSet ? "Сохранение…" : _editingSetId.HasValue ? "Сохранить изменения" : Draft.Warmup ? "Записать разминку" : $"Записать подход {workingCount + 1}")
+            </button>
+        }
     </div>
 
     <div class="set-actions">
@@ -257,6 +277,7 @@
                 <div>
                     <div>
                         <strong>#@num</strong>
+                        <IntervalResult Plan="Exercise" Set="s" />
                         @if (s.Warmup) { <span class="badge" style="margin-left:.3rem;">разм.</span> }
                         @if (s.Pain) { <span class="badge warn" style="margin-left:.3rem;">боль</span> }
                         @if (s.TechniqueIssue) { <span class="badge warn" style="margin-left:.3rem;">техника</span> }
@@ -323,6 +344,7 @@
 
     private async Task ToggleSkipAsync()
     {
+        RestAlerts.Clear();
         if (await State.SkipOrReplaceExerciseAsync(Exercise.Id) && State.ActiveWorkout?.SkippedExerciseIds?.Contains(Exercise.Id) == true)
         {
             await OnSetSaved.InvokeAsync(null);
@@ -350,6 +372,7 @@
         Draft.Weight = last.Weight;
         Draft.Reps = last.Reps;
         Draft.DurationSeconds = last.DurationSeconds;
+        Draft.IntervalSeconds = last.IntervalSeconds?.ToList();
         Draft.Distance = last.Distance;
     }
 
@@ -374,6 +397,11 @@
 
     private async Task CompleteSetAsync()
     {
+        RestAlerts.Clear();
+        if (Exercise.Intervals is { } blocks && Draft.IntervalSeconds is { } values)
+        {
+            Draft.DurationSeconds = values.Any(t => t is < 0 or > TimedInterval.MAX_SECONDS) ? 0 : TimedInterval.Work(blocks, values);
+        }
         _invalid = Draft.Weight < 0 || Draft.Reps < 0 || Draft.DurationSeconds < 0 || Draft.Distance < 0 || (Exercise.ProgressionMode switch
         {
             TrainingProgression.DURATION => Draft.DurationSeconds is null or <= 0,
@@ -401,6 +429,7 @@
                         Warmup = Draft.Warmup,
                         Pain = Draft.Pain,
                         TechniqueIssue = Draft.TechniqueIssue,
+                        IntervalSeconds = Draft.IntervalSeconds?.ToList(),
                         DurationSeconds = Draft.DurationSeconds,
                         Distance = Draft.Distance
                     });
@@ -417,6 +446,7 @@
                 Draft.Warmup,
                 Draft.Pain,
                 Draft.TechniqueIssue,
+                IntervalSeconds: Draft.IntervalSeconds?.ToList(),
                 DurationSeconds: Draft.DurationSeconds,
                 Distance: Draft.Distance);
 

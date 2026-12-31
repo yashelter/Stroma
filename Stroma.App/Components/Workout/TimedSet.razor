@@ -1,0 +1,280 @@
+@implements IDisposable
+@inject IRestTimerService RestTimer
+@inject SportAppState State
+
+@if (Draft.Clock is not { } clock)
+{
+    @if (Plan.Name.Contains("планк", StringComparison.OrdinalIgnoreCase))
+    {
+        <img src="plank.svg" class="plank-art" alt="" />
+    }
+    @if (Plan.Intervals != null)
+    {
+        <div class="interval-track">
+            @foreach (TimedInterval b in _blocks)
+            {
+                <span class="@(b.Rest ? "break" : "active")" style="flex:@b.Seconds"></span>
+            }
+        </div>
+        @for (int i = 0; i < _blocks.Count; i++)
+        {
+            TimedInterval b = _blocks[i];
+            <div class="interval-line">
+                <span>@(i + 1)</span><strong>@b.Name</strong>
+                <small>@(b.Rest ? "Отдых" : "")</small><b>@TimedInterval.Format(b.Seconds)</b>
+            </div>
+        }
+        <p class="muted">Весь подход · @TimedInterval.Format(_blocks.Sum(b => b.Seconds))</p>
+    }
+    <button class="wide primary" @onclick="Start">▶ Начать подход</button>
+    @if (_empty)
+    {
+        <small role="status">Рабочих интервалов нет. Подход не записан.</small>
+    }
+}
+else if (!clock.Finished)
+{
+    bool ready = clock.Index < 0;
+    int left = clock.Remaining(_now);
+    int next = clock.Index + 1;
+    int remaining = left + _blocks.Skip(next).Sum(b => b.Seconds);
+    <div class="rest-screen timed-screen" role="dialog" aria-modal="true" aria-label="Таймер упражнения">
+        <div class="rest-content">
+            <div class="wizard-line">
+                <button class="quiet" data-dismiss aria-label="Остановить" @onclick="StopAsync">✕</button>
+                <div><strong>@Plan.Name</strong><p class="muted">@(Draft.Warmup ? "Разминка" : $"Подход {Number} из {Plan.Sets}")</p></div>
+                @if (OperatingSystem.IsAndroid())
+                {
+                    <button class="quiet" aria-label="Звук таймера" aria-pressed="@(RestAlerts.Sound ? "true" : "false")" @onclick="() => RestAlerts.Sound = !RestAlerts.Sound">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                            <path d="M4 9h4l5-5v16l-5-5H4z" />
+                            <path d="@(RestAlerts.Sound ? "M16 8q4 4 0 8m3-11q6 7 0 14" : "M17 10l5 5m0-5-5 5")" />
+                        </svg>
+                    </button>
+                }
+                else
+                {
+                    <span></span>
+                }
+            </div>
+            <div class="interval-track">
+                @for (int i = 0; i < _blocks.Count; i++)
+                {
+                    <span class="@(i < clock.Index ? "break" : i == clock.Index ? "active" : "")" style="flex:@_blocks[i].Seconds"></span>
+                }
+            </div>
+            <div aria-live="polite">
+                <span class="badge">@(clock.Paused ? "Пауза" : ready ? "Подготовка" : $"Интервал {next} из {_blocks.Count}")</span>
+                <h1>@(ready ? "Приготовьтесь" : _blocks[clock.Index].Name)</h1>
+            </div>
+            <div class="rest-clock @(left <= WARNING_SECONDS ? "interval-warning" : "")" style="--rest-left:@(100 * left / clock.Duration)%">
+                <div class="rest-face">
+                    <strong role="timer">@TimedInterval.Format(left)</strong>
+                    <small>@(ready ? "До начала" : $"До конца {TimedInterval.Format(remaining)}")</small>
+                </div>
+            </div>
+            @if (next < _blocks.Count)
+            {
+                <div class="rest-next"><small>Далее · @TimedInterval.Format(_blocks[next].Seconds)</small><strong>@_blocks[next].Name</strong></div>
+            }
+            else
+            {
+                <p class="muted">Последний интервал · подход запишется автоматически</p>
+            }
+            <div class="rest-footer">
+                @if (_stopping)
+                {
+                    <button class="primary wide" @onclick="FinishAsync">Записать фактическое время</button>
+                    <button @onclick="Cancel">Отменить подход</button>
+                    <button @onclick="ToggleAsync">Продолжить</button>
+                }
+                else
+                {
+                    <button class="primary wide" @onclick="ToggleAsync">@(clock.Paused ? "Продолжить" : "Пауза")</button>
+                    <div class="wizard-line">
+                        <button class="quiet" @onclick="StopAsync">@(ready ? "Отменить" : "Завершить")</button>
+                        <button class="quiet" @onclick="SkipAsync">@(ready ? "Начать сейчас" : "Пропустить")</button>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ExercisePlan Plan { get; set; } = default!;
+    [Parameter, EditorRequired] public SetDraft Draft { get; set; } = default!;
+    [Parameter] public int Number { get; set; }
+    [Parameter] public EventCallback OnDone { get; set; }
+
+    private const int WARNING_SECONDS = 3;
+    private const int REFRESH_MS = 200;
+    private IReadOnlyList<TimedInterval> _blocks = [];
+    private DateTimeOffset _now;
+    private bool _empty, _stopping, _awake;
+    private CancellationTokenSource? _loop;
+
+    protected override void OnInitialized()
+    {
+        _blocks = TimedInterval.For(Plan);
+        if (Draft.Clock != null)
+        {
+            Run();
+        }
+    }
+
+    private void Start()
+    {
+        if (Draft.Clock != null)
+        {
+            return;
+        }
+        RestTimer.Skip();
+        _empty = false;
+        Draft.Clock = new IntervalClock(_blocks, RestAlerts.Preparation, DateTimeOffset.UtcNow);
+        Run();
+    }
+
+    private void Run()
+    {
+        ActiveInterval.Save(State.ActiveWorkout!, Plan, Draft);
+        _now = DateTimeOffset.UtcNow;
+        _loop = new CancellationTokenSource();
+        _awake = !DeviceDisplay.Current.KeepScreenOn;
+        DeviceDisplay.Current.KeepScreenOn = true;
+        _ = LoopAsync(_loop.Token);
+    }
+
+    private async Task LoopAsync(CancellationToken ct)
+    {
+        using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(REFRESH_MS));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                await InvokeAsync(async () =>
+                {
+                    if (ct.IsCancellationRequested || Draft.Clock is not { Paused: false } clock)
+                    {
+                        return;
+                    }
+                    int index = clock.Index;
+                    int previous = clock.Remaining(_now);
+                    _now = DateTimeOffset.UtcNow;
+                    clock.Advance(_now);
+                    if (index != clock.Index)
+                    {
+                        await TransitionAsync(clock);
+                    }
+                    if (index != clock.Index || previous != clock.Remaining(_now))
+                    {
+                        StateHasChanged();
+                    }
+                });
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private async Task TransitionAsync(IntervalClock clock)
+    {
+        if (clock.Finished)
+        {
+            await FinishAsync();
+            return;
+        }
+        ActiveInterval.Save(State.ActiveWorkout!, Plan, Draft);
+        TimedInterval block = _blocks[clock.Index];
+        RestAlerts.Signal(clock.Index == 0 ? null : $"{block.Name} · {TimedInterval.Format(block.Seconds)}");
+    }
+
+    private async Task ToggleAsync()
+    {
+        _stopping = false;
+        IntervalClock clock = Draft.Clock!;
+        int index = clock.Index;
+        _now = DateTimeOffset.UtcNow;
+        clock.Toggle(_now);
+        if (!clock.Finished)
+        {
+            ActiveInterval.Save(State.ActiveWorkout!, Plan, Draft);
+        }
+        if (clock.Index != index)
+        {
+            await TransitionAsync(clock);
+        }
+    }
+
+    private async Task StopAsync()
+    {
+        if (Draft.Clock!.Index < 0)
+        {
+            Cancel();
+            return;
+        }
+        if (!Draft.Clock.Paused)
+        {
+            await ToggleAsync();
+        }
+        _stopping = Draft.Clock != null;
+    }
+
+    private async Task SkipAsync()
+    {
+        IntervalClock clock = Draft.Clock!;
+        _now = DateTimeOffset.UtcNow;
+        int previous = clock.Index;
+        clock.Advance(_now);
+        if (clock.Index == previous)
+        {
+            clock.Skip(_now);
+        }
+        await TransitionAsync(clock);
+    }
+
+    private async Task FinishAsync()
+    {
+        if (Draft.Clock is not { } clock)
+        {
+            return;
+        }
+        if (!clock.Finished)
+        {
+            clock.Skip(DateTimeOffset.UtcNow);
+        }
+        Cancel();
+        RestAlerts.Signal(null);
+        int work = TimedInterval.Work(_blocks, clock.Actual);
+        if (work == 0)
+        {
+            _empty = true;
+            return;
+        }
+        Draft.DurationSeconds = work;
+        Draft.IntervalSeconds = Plan.Intervals == null ? null : clock.Actual;
+        await OnDone.InvokeAsync();
+    }
+
+    private void Cancel()
+    {
+        ActiveInterval.Clear();
+        Draft.Clock = null;
+        _stopping = false;
+        RestAlerts.Clear();
+        Release();
+    }
+
+    private void Release()
+    {
+        _loop?.Cancel();
+        _loop?.Dispose();
+        _loop = null;
+        if (_awake)
+        {
+            DeviceDisplay.Current.KeepScreenOn = false;
+            _awake = false;
+        }
+    }
+
+    public void Dispose() => Release();
+}

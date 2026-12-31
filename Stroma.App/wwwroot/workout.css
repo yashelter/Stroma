@@ -229,3 +229,25 @@ html:has(.rest-screen) { overflow: hidden; }
   color: var(--muted);
 }
 .finish-ready .primary { min-height: 54px; font-size: 1.08rem; }
+
+.interval-line, .interval-track { display: flex; gap: .65rem; align-items: center; }
+.interval-line { width: 100%; padding: .6rem 0; text-align: left; font-variant-numeric: tabular-nums; }
+button.interval-line { padding: .65rem; }
+.interval-line > span { background: var(--accent-soft); color: var(--accent-text); border-radius: 10px; padding: .35rem .7rem; }
+.interval-line strong { flex: 1; overflow-wrap: anywhere; }
+.interval-line small { color: var(--muted); }
+.interval-track { gap: 4px; margin: .7rem 0; }
+.interval-track span { border-radius: 6px; height: 6px; background: var(--line); }
+.interval-track .break { background: var(--success); }
+.interval-track .active { background: var(--accent); }
+.interval-edit { display: grid; gap: .7rem; padding: .75rem; border: 1px solid var(--accent); border-radius: 16px; }
+.interval-warning { --accent: #e87909; }
+.interval-result { margin-block: .7rem; }
+.interval-result summary { cursor: pointer; color: var(--accent-text); }
+.interval-result .wizard-line { font-size: .9rem; margin-block: .45rem; }
+.interval-result .wizard-count input[type=number] { width: 6rem; }
+
+.plank-art { display: block; width: min(100%, 380px); max-height: 135px; margin: .55rem auto; border-radius: 16px; background: var(--accent-soft); }
+.rest-content .wizard-line > button { width: 44px; }
+.rest-content .wizard-line p { margin: .2rem 0; }
+.interval-edit label { display: grid; gap: .4rem; }

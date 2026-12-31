@@ -30,7 +30,7 @@
                 window.scrollTo(0, 0);
             },
             dismissModal() {
-                const overlays = document.querySelectorAll('.modal-backdrop, .sheet-backdrop');
+                const overlays = document.querySelectorAll('.modal-backdrop, .sheet-backdrop, .timed-screen');
                 const modal = overlays[overlays.length - 1];
                 if (!modal) return false;
                 (modal.querySelector('[data-dismiss]') || modal).click();

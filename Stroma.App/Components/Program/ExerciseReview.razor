@@ -48,9 +48,17 @@ else if (exercise.Mode == MANUAL)
 {
     <p>Цель сохранится до следующего ручного изменения.</p>
 }
+else if (exercise.Mode == DURATION)
+{
+    @foreach (TimedInterval b in plan.Intervals ?? [])
+    {
+        <div class="wizard-line"><span>@b.Name</span><strong>@TimedInterval.Format(b.Seconds) @(b.Rest ? "· отдых" : b.Step > 0 ? $"→ {TimedInterval.Format(b.Seconds + b.Step)}" : "")</strong></div>
+    }
+    <p>@(exercise.DurationStep == 0 ? "Фиксированная длительность." : $"После полного выполнения прибавим {exercise.DurationStep} с к каждому подходу.")</p>
+}
 else
 {
-    <p>Когда выполните все подходы, цель вырастет на @(exercise.Mode == DURATION ? $"{exercise.DurationStep} с" : $"{exercise.DistanceStep:0.##} м").</p>
+    <p>Когда выполните все подходы, цель вырастет на @exercise.DistanceStep м.</p>
 }
 @if (exercise.Mode != MANUAL)
 {

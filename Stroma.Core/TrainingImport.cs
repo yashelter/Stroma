@@ -19,7 +19,8 @@ public static class TrainingImport
         Если подходов всегда одинаковое число, укажи его в sets и оставь setsByStage равным null. Для других режимов setsByStage не используй.
         Для double укажи minReps и maxReps (например 8 и 12). Вес растёт на step, когда все рабочие подходы достигают maxReps.
         Используй заданные мной стартовые веса. Если вес для упражнения неизвестен, укажи 0.
-        Для duration укажи durationSeconds и durationStep в секундах. Для distance укажи distance и distanceStep в метрах.
+        Для duration укажи durationSeconds и durationStep в секундах (0 для фиксированного времени).
+        Вместо них можно задать intervals, например [{"name":"Планка","seconds":30,"step":5},{"name":"Отдых","seconds":10,"rest":true},{"name":"Боковая","seconds":60,"step":5}]. Для distance укажи distance и distanceStep в метрах.
         Сохрани ключи существующих упражнений. Верни только JSON.
         """ + "\n\n" + JsonSerializer.Serialize(new ExerciseFile(library.Exercises), Options);
 
@@ -93,6 +94,10 @@ public static class TrainingImport
                 errors.Add($"Ключ «{exercise.Key}» встречается несколько раз.");
                 continue;
             }
+            if (exercise.Intervals is { } blocks && TimedInterval.Valid(blocks))
+            {
+                exercise = exercise with { DurationSeconds = TimedInterval.Work(blocks), DurationStep = blocks.Sum(b => b.Step) };
+            }
             if (!IsValid(exercise))
             {
                 errors.Add($"«{exercise.Name}»: проверьте параметры нагрузки, подходов и ступеней.");
@@ -148,6 +153,8 @@ public static class TrainingImport
     internal static bool IsValid(PoolExercise exercise)
     {
         if (exercise.Sets <= 0 || exercise.StartWeight < 0 || exercise.RestSeconds < 0 ||
+            exercise.Intervals is { } blocks && (exercise.Mode != TrainingProgression.DURATION || !TimedInterval.Valid(blocks) ||
+                exercise.DurationSeconds != TimedInterval.Work(blocks) || exercise.DurationStep != blocks.Sum(b => b.Step)) ||
             exercise.LoadUnit is not ("kg" or "lb" or "bodyweight" or "time") ||
             exercise.RepsByStage?.Any(reps => reps <= 0) == true ||
             exercise.SetsByStage is { } sets && (exercise.Mode != TrainingProgression.CYCLE ||
@@ -161,7 +168,7 @@ public static class TrainingImport
             TrainingProgression.CYCLE => exercise.Step > 0 && exercise.RepsByStage is { Count: > 0 } reps &&
                 reps.Zip(reps.Skip(1)).All(pair => pair.First >= pair.Second),
             TrainingProgression.DOUBLE => exercise.Step > 0 && exercise.MinReps > 0 && exercise.MaxReps >= exercise.MinReps,
-            TrainingProgression.DURATION => exercise.DurationSeconds > 0 && exercise.DurationStep > 0,
+            TrainingProgression.DURATION => exercise.DurationSeconds > 0 && exercise.DurationStep >= 0,
             TrainingProgression.DISTANCE => exercise.Distance > 0 && exercise.DistanceStep > 0,
             _ => false
         };
@@ -178,13 +185,20 @@ public static class TrainingImport
             exercise.Mode is TrainingProgression.DURATION or TrainingProgression.DISTANCE) &&
         progress != new ExerciseProgress(Revision: progress.Revision);
 
-    public static bool SameSettings(PoolExercise left, PoolExercise right) =>
-        (left with
+    public static bool SameSettings(PoolExercise left, PoolExercise right)
+    {
+        if (left.Mode == TrainingProgression.DURATION && right.Mode == TrainingProgression.DURATION)
+        {
+            return left.Sets == right.Sets && left.DurationSeconds == right.DurationSeconds &&
+                left.DurationStep == right.DurationStep && (left.Intervals ?? []).SequenceEqual(right.Intervals ?? []);
+        }
+        return (left with
         {
             Name = right.Name,
             Muscles = right.Muscles,
             Notes = right.Notes,
             RestSeconds = right.RestSeconds,
+            Intervals = right.Intervals,
             RepsByStage = right.RepsByStage,
             Sets = right.Sets,
             SetsByStage = right.SetsByStage
@@ -192,6 +206,7 @@ public static class TrainingImport
         (left.Mode == TrainingProgression.CYCLE ? left.CycleSets().SequenceEqual(right.CycleSets()) : left.Sets == right.Sets) &&
         (left.Mode is TrainingProgression.DOUBLE or TrainingProgression.DURATION or TrainingProgression.DISTANCE ||
             (left.RepsByStage ?? []).SequenceEqual(right.RepsByStage ?? []));
+    }
 
     private static string Normalize(string key) => key.Trim().ToLowerInvariant();
 

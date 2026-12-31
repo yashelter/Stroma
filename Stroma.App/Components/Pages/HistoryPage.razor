@@ -17,7 +17,14 @@
                 <div class="form-grid">
                     <label>Вес, @TrainingTargetText.Unit(_editUnit) <input type="number" min="0" step="0.5" @bind="_editWeight" /></label>
                     <label>Повторения <input type="number" min="0" @bind="_editReps" /></label>
-                    <label>Длительность, с <input type="number" min="0" @bind="_editDuration" /></label>
+                    @if (_blocks != null && _times != null)
+                    {
+                        <IntervalInputs Blocks="_blocks" Values="_times" />
+                    }
+                    else
+                    {
+                        <label>Длительность, с <input type="number" min="0" @bind="_editDuration" /></label>
+                    }
                     <label>Дистанция, м <input type="number" min="0" @bind="_editDistance" /></label>
                     <label><input type="checkbox" @bind="_warmup" /> Разминочный</label>
                     <label><input type="checkbox" @bind="_pain" /> Боль</label>
@@ -91,6 +98,7 @@ else
                 <div class="list-row" style="padding:.45rem 0;">
                     <div>
                         <strong>@exName</strong>: @TrainingTargetText.Set(set, plan?.ProgressionMode, unit)
+                        <IntervalResult Plan="plan" Set="set" />
                         @if (set.Warmup) { <span class="badge">разм.</span> }
                     </div>
                     <div class="actions" style="margin:0;">
@@ -114,6 +122,8 @@ else
     private int _editReps;
     private string _editUnit = "";
     private int? _editDuration;
+    private List<int>? _times;
+    private List<TimedInterval>? _blocks;
     private decimal? _editDistance;
 
     private void BeginEdit(WorkoutDocument workout, SetInput set)
@@ -129,6 +139,8 @@ else
         _editWeight = set.Weight;
         _editReps = set.Reps;
         _editDuration = set.DurationSeconds;
+        _blocks = plan?.Intervals;
+        _times = set.IntervalSeconds?.ToList();
         _editDistance = set.Distance;
     }
 
@@ -151,6 +163,10 @@ else
     {
         if (_editingWorkout == null || _editingSet == null) { return; }
         string? mode = _editingWorkout.Plan.Exercises.Find(e => e.Id == _editingSet.ExerciseId)?.ProgressionMode;
+        if (_blocks != null && _times != null)
+        {
+            _editDuration = _times.Any(t => t is < 0 or > TimedInterval.MAX_SECONDS) ? 0 : TimedInterval.Work(_blocks, _times);
+        }
         if (_editWeight < 0 || _editReps < 0 || _editDistance < 0 || _editDuration < 0 || (mode switch
         {
             TrainingProgression.DURATION => _editDuration is null or <= 0,
@@ -165,6 +181,7 @@ else
         {
             Weight = _editWeight,
             Reps = _editReps,
+            IntervalSeconds = _times,
             DurationSeconds = _editDuration,
             Distance = _editDistance,
             Warmup = _warmup,

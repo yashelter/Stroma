@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Stroma — интервальная планка</title>
+<style>
+  html{color-scheme:light dark;background:light-dark(#eff3fa,#0e1624)}
+  body{margin:0;min-height:100svh;display:grid;align-content:center;background-image:radial-gradient(light-dark(#cdd8e9,#243145) .8px,transparent .9px);background-size:18px 18px}
+  .cursor-interaction{cursor:pointer}
+  @media(max-width:480px){body{align-content:start;background-image:none}}
+</style>
+</head>
+<body>
+<div id="stroma-intervals" class="viz-dotted-background" lang="ru">
+  <div class="si-stage">
+    <aside aria-label="Просмотр макетов">
+      <div class="si-brand">
+        <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="11" fill="#175fcf"/>
+          <g transform="rotate(-36 18 18)" fill="white">
+            <path d="M5 16.4h26v3.2H5z"/><rect x="7" y="12" width="3" height="12" rx="1.5"/>
+            <rect x="11" y="9" width="3.5" height="18" rx="1.75"/><rect x="21.5" y="9" width="3.5" height="18" rx="1.75"/>
+            <rect x="26" y="12" width="3" height="12" rx="1.5"/>
+          </g>
+        </svg>Stroma
+      </div>
+      <div class="si-label">Экраны макета</div>
+      <nav aria-label="Экраны макета"></nav>
+      <select class="si-jump cursor-interaction" aria-label="Экран макета"></select>
+      <div class="si-speed">
+        <div class="si-label">Скорость таймера</div>
+        <div role="group" aria-label="Скорость таймера"></div>
+      </div>
+    </aside>
+    <section class="si-phone" aria-label="Stroma · интервальная тренировка">
+      <div class="si-screen"></div>
+      <div class="si-pop" hidden></div>
+      <div class="si-notice" hidden role="status"></div>
+    </section>
+  </div>
+</div>
+<style>
+#stroma-intervals{
+  color-scheme:light dark;
+  --paper:light-dark(#fff,#141c2b);--ink:light-dark(#142440,#edf4ff);
+  --faint:light-dark(#f2f5fa,#202c40);--muted:light-dark(#586c89,#acbfd9);
+  --line:light-dark(#e4e9f1,#304563);--blue:light-dark(#1259c4,#94bfff);
+  --action:#175fcf;--tint:light-dark(#eaf2ff,#203857);--bright:light-dark(#1766df,#619aff);
+  --good:light-dark(#067647,#75e0a7);--mint:light-dark(#e1f8ee,#133929);
+  --warn:light-dark(#ad520a,#ffc482);--peach:light-dark(#fff2df,#51341b);
+  --danger:light-dark(#b42318,#fda29b);--round:15px;
+  font:15px/1.42 system-ui,-apple-system,"Segoe UI",sans-serif;
+  color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:normal;text-align:left;
+  container-type:inline-size;
+}
+#stroma-intervals *{box-sizing:border-box}
+#stroma-intervals [hidden]{display:none!important}
+#stroma-intervals :is(h1,h2,h3,p,aside,nav){margin:0;padding:0;color:inherit;line-height:inherit}
+#stroma-intervals button,#stroma-intervals select,#stroma-intervals input{
+  font:inherit;letter-spacing:inherit;color:inherit;max-width:100%;min-width:0;margin:0;
+  border:0;background:none;padding:0;box-shadow:none;border-radius:0
+}
+#stroma-intervals button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;font-weight:600;line-height:1.25;transition:background .15s,filter .15s,transform .15s}
+#stroma-intervals button:active:not(:disabled){transform:scale(.978)}
+#stroma-intervals button:disabled{opacity:.42;cursor:default}
+#stroma-intervals button:focus-visible,#stroma-intervals input:focus-visible,#stroma-intervals select:focus-visible{outline:3px solid #65a2ff;outline-offset:1px}
+#stroma-intervals .si-stage{width:min(100%,735px);margin:auto;display:grid;grid-template-columns:198px minmax(0,414px);align-items:start;gap:clamp(28px,6cqw,65px);justify-content:center;padding:clamp(16px,3cqw,40px) 12px}
+#stroma-intervals aside{padding-top:25px;position:sticky;top:15px;display:grid;gap:6px;min-width:0}
+#stroma-intervals .si-brand{display:flex;align-items:center;gap:11px;font-weight:760;font-size:26px;letter-spacing:-.05em;padding-left:9px;margin-bottom:26px}
+#stroma-intervals .si-label{font-size:11px;font-weight:700;letter-spacing:.105em;text-transform:uppercase;color:var(--muted);padding:0 12px;margin-bottom:5px}
+#stroma-intervals nav{display:grid;gap:4px}
+#stroma-intervals nav button{justify-content:flex-start;gap:13px;border-radius:13px;padding:0 13px;color:var(--muted);font-weight:550;font-size:15px}
+#stroma-intervals nav button[aria-current=page]{background:var(--paper);color:var(--blue);font-weight:690;box-shadow:0 2px 6px #122c5810,0 1px 3px #122c580c}
+#stroma-intervals nav button[aria-current=page]:after{content:"";margin-left:auto;background:var(--bright);width:6px;height:6px;border-radius:100%}
+#stroma-intervals .si-jump{display:none}
+#stroma-intervals .si-speed{margin-top:22px;border-top:1px solid color-mix(in srgb,var(--muted) 24%,transparent);padding-top:20px}
+#stroma-intervals .si-speed>div:last-child,#stroma-intervals .switcher{display:flex;gap:3px;background:var(--faint);border-radius:13px;padding:4px}
+#stroma-intervals .si-speed>div:last-child{background:color-mix(in srgb,var(--muted) 12%,var(--faint));margin:6px 6px 0}
+#stroma-intervals :is(.si-speed,.switcher) button{flex:1;font-size:14px;min-height:36px;border-radius:10px;color:var(--muted)}
+#stroma-intervals :is(.si-speed,.switcher) button[aria-pressed=true]{background:var(--paper);color:var(--blue);box-shadow:0 1px 5px #102f6020}
+#stroma-intervals .si-phone{position:relative;min-width:0;overflow:hidden;isolation:isolate;border-radius:32px;background:var(--paper);box-shadow:0 22px 65px -20px #132f5a37,0 3px 12px #2437500e,0 0 0 1px #5265841c;container-type:inline-size}
+#stroma-intervals .si-screen,#stroma-intervals .si-pane{display:flex;flex-direction:column;min-height:685px}
+#stroma-intervals .si-pane{padding:0 22px 17px;gap:17px;flex:1;overflow-wrap:anywhere;animation:si-arrive .19s ease-out}
+#stroma-intervals .si-head{display:flex;align-items:center;justify-content:space-between;padding-top:12px;gap:8px;font-size:15px;font-weight:650}
+#stroma-intervals .si-head .title{flex:1;text-align:center;padding:0 2px}
+#stroma-intervals .ic{width:20px;height:20px;flex:none;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+#stroma-intervals .icon{min-width:44px;border-radius:13px;color:var(--muted);flex:none}
+#stroma-intervals .icon .ic{width:21px;height:21px}
+#stroma-intervals .si-pane h1{font-size:clamp(22px,6.6cqw,28px);font-weight:745;letter-spacing:-.041em;line-height:1.14}
+#stroma-intervals .si-pane h2,#stroma-intervals .sheet h2{font-size:20px;font-weight:720;letter-spacing:-.025em;line-height:1.25}
+#stroma-intervals .si-pane h3{font-size:15px;font-weight:680;letter-spacing:-.014em}
+#stroma-intervals p,#stroma-intervals .small{font-size:13px;font-weight:430;color:var(--muted);line-height:1.47}
+#stroma-intervals .hint{padding:12px 14px;border-radius:var(--round);font-size:13px;line-height:1.47;color:var(--blue);background:var(--tint)}
+#stroma-intervals .hint.good,#stroma-intervals .good{color:var(--good);background:var(--mint)}
+#stroma-intervals .caution{color:var(--warn);background:var(--peach)}
+#stroma-intervals .hint strong{display:block;font-size:15px;margin-bottom:3px}
+#stroma-intervals .row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+#stroma-intervals .col{display:grid;gap:6px;min-width:0}
+#stroma-intervals .grow{min-width:0;flex:1}
+#stroma-intervals .nowrap{flex:none;white-space:nowrap}
+#stroma-intervals .blue{color:var(--blue)}
+#stroma-intervals .muted{color:var(--muted)}
+#stroma-intervals .end{margin-top:auto;display:grid;gap:4px}
+#stroma-intervals button.primary,#stroma-intervals button.secondary{background:var(--action);color:white;min-height:53px;border-radius:var(--round);font-size:16px;font-weight:660;width:100%;padding:10px 12px}
+#stroma-intervals button.secondary{background:var(--tint);color:var(--blue);font-size:14px;min-height:45px}
+#stroma-intervals button.text{color:var(--blue);font-size:14px;min-height:44px;border-radius:12px}
+#stroma-intervals .text.muted{color:var(--muted)}
+#stroma-intervals button.danger{color:var(--danger)}
+#stroma-intervals .cover{margin:0 -22px -1px;background:linear-gradient(145deg,light-dark(#f0f7ff,#192a41),light-dark(#dceaff,#203b61));position:relative;overflow:hidden}
+#stroma-intervals .cover .row{padding:15px 17px 0 23px}
+#stroma-intervals .cover .icon{background:color-mix(in srgb,var(--paper) 78%,transparent);color:var(--ink);border-radius:50%}
+#stroma-intervals .badge{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:650;color:var(--blue)}
+#stroma-intervals .badge .ic{height:17px;width:17px}
+#stroma-intervals .illustration{display:block;width:100%;height:auto;margin-top:-17px;pointer-events:none}
+#stroma-intervals .summary{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted);font-weight:500}
+#stroma-intervals .summary span{display:inline-flex;align-items:center;gap:5px}
+#stroma-intervals .summary .ic{width:16px;height:16px}
+#stroma-intervals .bars{display:flex;gap:4px;width:100%;overflow:hidden}
+#stroma-intervals .bars>span{border-radius:5px;height:6px;background:var(--line);overflow:hidden;min-width:1px}
+#stroma-intervals .bars i{display:block;height:100%;border-radius:inherit;background:var(--bright)}
+#stroma-intervals .bars.seq>span:nth-child(even) i{background:light-dark(#79abfa,#8abaff)}
+#stroma-intervals .bars>span.break i{background:var(--good)}
+#stroma-intervals .bars>span.past i{background:var(--good)}
+#stroma-intervals .list{display:grid;gap:0;min-width:0}
+#stroma-intervals .list>*+*{border-top:1px solid var(--line)}
+#stroma-intervals .line{display:flex;align-items:center;gap:12px;min-height:54px;padding:8px 0;width:100%;text-align:left;justify-content:flex-start;font-size:15px;font-weight:560}
+#stroma-intervals .line .ic{width:18px;height:18px}
+#stroma-intervals .line .time{font-size:15px;font-weight:650;white-space:nowrap;letter-spacing:.01em}
+#stroma-intervals .num{width:33px;height:33px;display:inline-grid;place-items:center;flex:none;border-radius:11px;background:var(--tint);color:var(--blue);font-weight:700;font-size:13px}
+#stroma-intervals .num.break,#stroma-intervals .num.ok{background:var(--mint);color:var(--good)}
+#stroma-intervals .num.partial{background:var(--peach);color:var(--warn)}
+#stroma-intervals .line .small{display:block;margin-top:3px}
+#stroma-intervals .si-pane.home{gap:14px}
+#stroma-intervals .home .list{margin-top:-4px}
+#stroma-intervals .home .end{gap:3px}
+#stroma-intervals .si-notice{position:absolute;bottom:15px;left:15px;right:15px;border-radius:15px;padding:14px;background:var(--ink);color:var(--paper);font-size:14px;box-shadow:0 3px 16px #132f5a32;z-index:5;pointer-events:none}
+#stroma-intervals .si-pop{position:absolute;inset:0;z-index:4;display:flex;align-items:end;background:#08183059}
+#stroma-intervals .sheet{background:var(--paper);border-radius:25px 25px 0 0;width:100%;padding:16px 21px 24px;display:grid;gap:16px;max-height:100%;overflow-y:auto;animation:si-arrive .17s ease-out;overflow-wrap:anywhere}
+#stroma-intervals label{display:grid;gap:6px;font-size:13px;font-weight:590}
+#stroma-intervals input,#stroma-intervals select.si-jump{background:var(--faint);border:1px solid var(--line);border-radius:12px;min-height:44px;font-size:16px;padding:8px 11px;width:100%}
+#stroma-intervals input[type=number]{appearance:textfield;text-align:center;padding-inline:4px}
+#stroma-intervals input::-webkit-inner-spin-button,#stroma-intervals input::-webkit-outer-spin-button{appearance:none}
+#stroma-intervals .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center}
+#stroma-intervals .counter{display:flex;align-items:center;gap:0;border-radius:13px;background:var(--faint);flex:none;min-width:0}
+#stroma-intervals .counter input{border:0;background:none;width:52px;font-weight:660;padding:0}
+#stroma-intervals .counter button{color:var(--blue);width:44px;border-radius:12px}
+#stroma-intervals .counter span{min-width:56px;text-align:center;font-weight:680}
+#stroma-intervals .si-pane .dtrow{min-height:56px;padding:6px 0;font-size:14px;gap:6px}
+#stroma-intervals .duration-edit{align-items:center;display:flex;gap:10px}
+#stroma-intervals .duration-edit label{flex:1;grid-template-columns:minmax(34px,1fr) auto;align-items:center;padding-right:10px;background:var(--faint);border-radius:13px;color:var(--muted)}
+#stroma-intervals .duration-edit input{font-size:26px;font-weight:650;color:var(--ink);border:0}
+#stroma-intervals .sheet .tools{border-top:1px solid var(--line);padding-top:7px;gap:2px;flex-wrap:wrap}
+#stroma-intervals .error{font-size:13px;color:var(--danger)}
+#stroma-intervals .error:empty{display:none}
+#stroma-intervals .summaryBox{background:var(--faint);border-radius:var(--round);padding:13px 15px;display:grid;gap:9px}
+#stroma-intervals .summaryBox .row{font-size:14px}
+#stroma-intervals .summaryBox .row>span{color:var(--muted)}
+#stroma-intervals .si-pane.edit{gap:14px}
+#stroma-intervals .edit .line{min-height:49px;gap:9px;font-size:14px}
+#stroma-intervals .edit .list{margin-top:-7px}
+#stroma-intervals .subhead{font-size:12px;text-transform:uppercase;color:var(--muted);letter-spacing:.08em;font-weight:680}
+#stroma-intervals .option{padding:11px 0;min-height:62px;text-align:left;width:100%}
+#stroma-intervals .toggle{width:45px;height:27px;border-radius:20px;background:color-mix(in srgb,var(--muted) 35%,var(--paper));padding:3px;flex:none}
+#stroma-intervals .toggle:after{content:"";display:block;width:21px;height:21px;background:white;border-radius:100%;box-shadow:0 1px 4px #102f6020;transition:transform .16s}
+#stroma-intervals [aria-checked=true] .toggle{background:var(--action)}
+#stroma-intervals [aria-checked=true] .toggle:after{transform:translateX(18px)}
+#stroma-intervals .si-pane.clock{gap:14px;text-align:center}
+#stroma-intervals .clock .si-head{font-size:14px}
+#stroma-intervals .clock .si-head .title{display:grid;gap:1px}
+#stroma-intervals .clock .phase{display:grid;gap:9px;justify-items:center;align-content:center;min-height:81px}
+#stroma-intervals .phase .badge{padding:5px 12px;border-radius:20px;background:var(--tint);font-size:12px}
+#stroma-intervals .dial{--paint:var(--bright);margin:auto;position:relative;width:min(78%,277px);aspect-ratio:1;display:grid;place-items:center}
+#stroma-intervals .dial svg{display:block;width:100%;height:100%;position:absolute;inset:0;overflow:visible}
+#stroma-intervals .dial_data{display:grid;gap:3px}
+#stroma-intervals .dial b{font-size:clamp(46px,15cqw,65px);line-height:1.12;letter-spacing:-.055em;font-weight:720}
+#stroma-intervals .dial .small{font-size:14px}
+#stroma-intervals .dial.warning{--paint:light-dark(#e97908,#ffaf52)}
+#stroma-intervals .dial.warning b{color:var(--warn)}
+#stroma-intervals .clock.rest .dial{--paint:light-dark(#0a9c74,#54dfb2)}
+#stroma-intervals .clock.rest .badge{background:var(--mint);color:var(--good)}
+#stroma-intervals .clock.paused .dial{--paint:var(--muted)}
+#stroma-intervals .clock .next{background:var(--faint);padding:13px 15px;text-align:left;border-radius:var(--round)}
+#stroma-intervals .clock .next .col{gap:2px}
+#stroma-intervals .clock .next b{font-weight:660}
+#stroma-intervals .clock .next .ic{color:var(--blue)}
+#stroma-intervals .result{padding:17px;border-radius:19px;background:var(--tint);display:grid;gap:11px}
+#stroma-intervals .result .big{font-size:34px;font-weight:720;letter-spacing:-.055em}
+#stroma-intervals .result .bars span{background:color-mix(in srgb,var(--blue) 17%,transparent);height:8px}
+#stroma-intervals .details{display:grid;gap:12px;padding:5px 3px 18px 6px;font-size:13px;color:var(--muted)}
+#stroma-intervals .details strong{color:var(--ink)}
+#stroma-intervals .si-pane .list .details{border-top:0}
+#stroma-intervals .sheet button.text{padding-inline:6px}
+@keyframes si-arrive{from{opacity:.45;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#stroma-intervals *{transition:none!important;animation:none!important}}
+@media(hover:hover){
+  #stroma-intervals button:hover:not(:disabled):not(.primary):not([aria-pressed=true]):not([aria-current=page]){background-color:var(--faint)}
+  #stroma-intervals button.primary:hover{filter:brightness(1.09)}
+}
+@media(pointer:coarse){#stroma-intervals :is(.si-speed,.switcher) button{min-height:44px}}
+@container (max-width:650px){
+  #stroma-intervals .si-stage{grid-template-columns:minmax(0,414px);gap:10px;padding:10px}
+  #stroma-intervals aside{position:static;display:flex;gap:7px;align-items:center;padding:0;justify-content:space-between}
+  #stroma-intervals aside :is(.si-brand,.si-label,nav){display:none}
+  #stroma-intervals select.si-jump{display:block;flex:1;background-color:var(--paper);font-size:14px;font-weight:650;min-width:0;padding-inline:8px}
+  #stroma-intervals .si-speed{border:0;margin:0;padding:0;flex:0 0 46%}
+  #stroma-intervals .si-speed>div:last-child{margin:0}
+  #stroma-intervals .si-speed button{font-size:13px}
+}
+@container (max-width:440px){
+  #stroma-intervals .si-stage{padding:0;gap:0}
+  #stroma-intervals aside{padding:8px}
+  #stroma-intervals .si-phone{border-radius:20px;box-shadow:0 0 0 1px var(--line)}
+}
+@container (max-width:365px){
+  #stroma-intervals .si-pane{padding-inline:14px;gap:13px}
+  #stroma-intervals .cover{margin-inline:-14px}
+  #stroma-intervals .line{gap:8px;font-size:14px}
+  #stroma-intervals .summary{gap:6px 10px;font-size:12px}
+  #stroma-intervals .si-screen,#stroma-intervals .si-pane{min-height:625px}
+  #stroma-intervals .sheet{padding:15px}
+  #stroma-intervals .counter span,#stroma-intervals .counter input{min-width:0;width:45px}
+}
+</style>
+<template id="si-plank-illustration">
+  <svg class="illustration" viewBox="0 0 414 162" aria-hidden="true">
+    <defs>
+      <linearGradient id="si-shirt" x1="0" x2="0.35" y1="0" y2="1">
+        <stop stop-color="#378cff"/><stop offset="1" stop-color="#1157ca"/>
+      </linearGradient>
+      <linearGradient id="si-mat"><stop stop-color="#518def"/><stop offset="1" stop-color="#89b8ff"/></linearGradient>
+    </defs>
+    <circle cx="224" cy="127" r="115" fill="#78a8ff" opacity=".15"/>
+    <circle cx="224" cy="127" r="94" fill="#8fb9ff" opacity=".23"/>
+    <path d="M17 128Q45 57 115 38M326 47q46 32 60 81" fill="none" stroke="#88acdf" opacity=".34" stroke-width="1.3" stroke-dasharray="4 7"/>
+    <path d="m51 37 15 0m-7.5-7.5v15m288 13h12m-6-6v12" fill="none" stroke="#6295df" stroke-width="2.4" stroke-linecap="round" opacity=".55"/>
+    <circle cx="306" cy="21" r="4" fill="#5a96f3" opacity=".54"/>
+    <circle cx="32" cy="95" r="3" fill="#5a96f3" opacity=".54"/>
+    <path d="M21 136h371" stroke="#507ec2" opacity=".38" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="M31 132h348l14 7H19z" fill="#4785e3"/>
+    <path d="M31 129h346l16 7H19z" fill="url(#si-mat)"/>
+    <ellipse cx="204" cy="131" rx="161" ry="3" fill="#154797" opacity=".35"/>
+    <g stroke-linejoin="round" stroke-linecap="round">
+      <path d="m111 60 15 9-14 48 4 7q-2 6-10 6H68q-7 0-5-6l12-5 24-2Z" fill="#bf6445"/>
+      <path d="m235 66 64 26 45 15-1 12-56-10-60-17Z" fill="#c56b4a"/>
+      <path d="m326 99 24 6-3 15-23-5z" fill="#e1edff"/>
+      <path d="m345 104 8-1 13 3-7 24h-20l-1-5 7-5-4-7z" fill="#284784"/>
+      <path d="m366 106-6 24h-22" stroke="#f4f8ff" stroke-width="3" fill="none"/>
+      <path d="m199 58 34-1 38 18-7 28-36-5-28-11z" fill="#0b2148"/>
+      <path d="m244 72 43 23q9-1 17 2l37 12-4 14-50-10-49-16z" fill="#f3a570"/>
+      <path d="m242 94 48 15 38 8-4 5-43-10-42-13z" fill="#df8057"/>
+      <path d="m313 100 29 9-5 15-29-7z" fill="#f9fcff"/>
+      <path d="m316 103-3 13m7-12-3 13" stroke="#3b7dea" stroke-width="2"/>
+      <path d="M337 105q7-3 14 2l-4 22h-22q-5-4 4-9l2-8q3-5 6-7" fill="#1763d5"/>
+      <path d="m343 107 7 1-4 19-9 1z" fill="#0d3d9b"/>
+      <path d="m327 121 8 1m-4-6 6 1" stroke="#afd0ff" stroke-width="2.6"/>
+      <path d="m352 107-5 23h-24" stroke="#fff" stroke-width="3.6" fill="none"/>
+      <path d="M186 51q42-3 54 7l26 24-12 26-44-13-31-10z" fill="#162e59"/>
+      <path d="M194 58q30 10 54 31l-9 10-44-11z" fill="#203f77"/>
+      <path d="m259 79-11 25" stroke="#4f6895" stroke-width="2"/>
+      <path d="M111 45q-9 4-17-2L81 61l20 12 23-8z" fill="#d97850"/>
+      <path d="M75 41q-12 11-2 23l1 7 5-1 10 6q4 1 7-5l7-21z" fill="#f4a570"/>
+      <path d="M73 56q-12-3-7-13 3-4 8-4 0-8 12-7 10-5 15 4 8 1 6 10l-6 12-7 4-3-9-5 4-4-10z" fill="#15294e"/>
+      <path d="M68 45q5-1 10-6 7-5 14-3" stroke="#2d4876" stroke-width="2.5" fill="none"/>
+      <path d="M87 59q2-9 7-4 4 5-3 8" fill="#f5ab77"/>
+      <path d="m78 58 2 3" stroke="#1b304e" stroke-width="2"/>
+      <path d="M108 43q18-11 43-3l29 5 25 3-9 48-38-2q-29-2-49-14l-11-8q14-12 10-29Z" fill="url(#si-shirt)"/>
+      <path d="m129 61 19 14 39 5-14 4 23 5-1 8-43-4-36-10z" fill="#104cbd"/>
+      <path d="M124 43q12-4 25 0l38 6" fill="none" stroke="#6aaaff" stroke-width="3"/>
+      <path d="m154 54 34 8-20 1z" fill="#498efd"/>
+      <path d="m109 68 23 6-18 50q-1 8-10 8l-49-1-11 1q-5-2 0-7l10-6 11 2 32-6z" fill="#f6ad79"/>
+      <path d="m103 77 5-7 22 5-4 12-15 1-6 26-8 2z" fill="#db794e"/>
+      <path d="M57 128h40q9 0 17-11v8q-2 7-10 7l-54-1z" fill="#eb905f"/>
+      <path d="M101 72q3-27 21-27 20 1 16 24l-4 16z" fill="#2479f4"/>
+      <path d="m103 68 32 12-1 5-33-12z" fill="#71adff"/>
+    </g>
+  </svg>
+</template>
+<script>
+(()=>{
+'use strict';
+const app=document.getElementById('stroma-intervals');
+const find=s=>app.querySelector(s);
+const screen=find('.si-screen'), pop=find('.si-pop'), notice=find('.si-notice');
+const art=document.getElementById('si-plank-illustration').innerHTML;
+const icons={
+  activity:'M2 12h5l4-9 3 18 4-9h4',
+  list:'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1',
+  stack:'m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5',
+  trend:'m3 17 6-6 4 4 8-10m-6 0h6v6',
+  time:'M9 2h6m-3 3v1m7 1 1.5-1.5M12 10v4m8-1a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+  rest:'M3 8h14v7q0 5-5 5H8q-5 0-5-5zM17 9h1a3 3 0 1 1 0 6h-1M6 2v2m4-2v2m4-2v2',
+  chart:'M4 20v-7m8 7V4m8 16V9',
+  adjust:'M3 6h3m4 0h11M3 17h11m4 0h3M10 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0m8 11a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+  edit:'m4 16 12-12q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4',
+  arrow:'m9 6 6 6-6 6',back:'m14 5-7 7 7 7',close:'m6 6 12 12M6 18 18 6',
+  play:'M6 4q0-2 2-1l13 8q1.5 1 0 2L8 21q-2 1-2-1z',pause:'M7 5v14m10-14v14',
+  next:'m5 5 10 7-10 7ZM19 5v14',check:'m4 12 5 5L20 6',
+  down:'m6 9 6 6 6-6',up:'m6 15 6-6 6 6',plus:'M4 12h16M12 4v16',minus:'M4 12h16',
+  copy:'M9 9h12v12H9zM5 15H3V3h12v2',trash:'M3 6h18M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7',
+  sound:'M4 9h4l5-5v16l-5-5H4zM16 8q4 4 0 8m3-11q6 7 0 14',
+  mute:'M4 9h4l5-5v16l-5-5H4zM17 10l5 5m0-5-5 5',
+  bell:'M5 10a7 7 0 0 1 14 0v3l2 4H3l2-4zM10 21h4',
+  watch:'M8 6h8q3 0 3 3v6q0 3-3 3H8q-3 0-3-3V9q0-3 3-3ZM8 6l1-4h6l1 4M8 18l1 4h6l1-4M12 9v3l2 1',
+  phone:'M7 4h10v16H7zM3 8v8m18-8v8',flag:'M5 21V4q4-3 8 0t7 0v10q-3 3-7 0t-8 0',
+  partial:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2'
+};
+const ico=k=>`<svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[k]}" ${k==='play'?'style="fill:currentColor;stroke:none"':k==='pause'?'style="stroke-width:4"':''}/></svg>`;
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const pad=n=>String(n).padStart(2,'0');
+const fmt=n=>pad(Math.floor(n/60))+':'+pad(n%60);
+const sum=list=>list.reduce((a,b)=>a+b,0);
+const copy=obj=>JSON.parse(JSON.stringify(obj));
+const word=(n,a,b,c)=>n+' '+(n%100>=11&&n%100<=14?c:n%10===1?a:n%10>=2&&n%10<=4?b:c);
+const btn=(a,html,cls='text',attrs='')=>`<button type="button" class="cursor-interaction ${cls}" data-act="${a}" ${attrs}>${html}</button>`;
+const ib=(a,key,label,disabled=false)=>btn(a,ico(key),'icon',`aria-label="${esc(label)}" ${disabled?'disabled':''}`);
+const head=(label,back='home',right='')=>`<div class="si-head">${ib(back,'back','Назад')}<div class="title">${label}</div>${right||'<span style="width:44px"></span>'}</div>`;
+const bar=(items,cls='')=>`<div class="bars ${cls}" aria-hidden="true">${items.map(([w,p=100,c=''])=>`<span class="${c}" style="flex:${w}"><i style="width:${p}%"></i></span>`).join('')}</div>`;
+const picker=(items,value)=>`<div class="switcher">${items.map(([id,text])=>btn(id,text,'',`aria-pressed="${id===value}"`)).join('')}</div>`;
+const block=(title,sec,step=0,rest=false)=>({title,sec,step,rest});
+const base={name:'Комплексная планка',sets:3,rest:90,progress:true,mode:'multi',
+  single:[block('Планка',30,5)],multi:[block('Классическая',30,5),block('Боковая левая',60,5),block('Боковая правая',60,5),block('Обратная',30)]};
+let plan=copy(base),draft=null,opts={lead:5,sound:true,vibe:true,watch:false},speed=1;
+let page='home',records=[],timer=null,shown=[],expanded=0,preview=false;
+let editIndex=-1,editingBlock,editFrom,noticeTask,returnFocus,ctx;
+const items=(p=plan)=>p[p.mode];
+const total=(p=plan)=>sum(items(p).map(b=>b.sec));
+const volume=(p=plan)=>sum(items(p).map(b=>b.rest?0:b.sec));
+const actual=rec=>sum(rec.map((s,i)=>items()[i].rest?0:s));
+const complete=rec=>items().every((b,i)=>b.rest||rec[i]>=b.sec);
+const gain=p=>p.progress?sum(items(p).map(b=>b.rest?0:b.step)):0;
+const routes=[
+  ['home','activity','Упражнение'],['edit','list','Интервалы'],['progress','trend','Прогрессия'],
+  ['timer','time','Таймер'],['rest','rest','Отдых'],['results','chart','Результаты'],['settings','adjust','Настройки']
+];
+find('nav').innerHTML=routes.map(([id,icon,label])=>btn('go:'+id,ico(icon)+label,'')).join('');
+find('.si-jump').innerHTML=routes.map(([id,,name])=>`<option value="${id}">${name}</option>`).join('');
+find('.si-speed>div:last-child').innerHTML=[1,5,15].map(n=>btn('speed:'+n,n+'×','',`aria-pressed="${speed===n}"`)).join('');
+function nav(id){
+  page=id;
+  find('.si-jump').value=id;
+  find('nav').querySelectorAll('button').forEach(el=>{
+    if(el.dataset.act==='go:'+id)el.setAttribute('aria-current','page');
+    else el.removeAttribute('aria-current');
+  });
+}
+function display(id,content,cls=id){
+  const changed=page!==id;
+  hidePop();
+  clearTimeout(noticeTask);
+  notice.hidden=true;
+  nav(id);
+  screen.innerHTML=`<div class="si-pane ${cls}">${content}</div>`;
+  if(changed&&screen.getBoundingClientRect().top < -55)app.scrollIntoView({block:'start'});
+}
+function message(text){
+  clearTimeout(noticeTask);
+  notice.textContent=text;
+  notice.hidden=false;
+  noticeTask=setTimeout(()=>notice.hidden=true,3200);
+}
+function modal(title,content){
+  if(pop.hidden)returnFocus=document.activeElement;
+  screen.inert=true;
+  pop.hidden=false;
+  pop.innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="si-heading">
+    <div class="row"><h2 id="si-heading">${title}</h2>${ib('dismiss','close','Закрыть')}</div>${content}</div>`;
+  pop.querySelector('button').focus({preventScroll:true});
+  if(pop.querySelector('.sheet').getBoundingClientRect().bottom>window.innerHeight)pop.querySelector('.sheet').scrollIntoView({block:'nearest'});
+}
+function hidePop(){
+  if(pop.hidden)return;
+  pop.hidden=true;
+  pop.innerHTML='';
+  screen.inert=false;
+  returnFocus?.focus?.({preventScroll:true});
+}
+function err(text){find('.error').textContent=text}
+function titleRow(p){return `<div class="row"><h1>${esc(p.name)}</h1>${ib('edit','edit','Изменить упражнение')}</div>`}
+function rows(p,action){
+  return `<div class="list">${items(p).map((b,i)=>btn(action+':'+i,
+    `<span class="num ${b.rest?'break':''}">${b.rest?ico('rest'):pad(i+1)}</span><span class="grow">${esc(b.title)}</span><span class="time">${fmt(b.sec)}</span><span class="muted">${ico(action==='block'?'edit':'arrow')}</span>`,'line')).join('')}</div>`;
+}
+function home(){
+  preview=false;
+  timer=null;
+  draft=null;
+  const done=records.length>=plan.sets;
+  display('home',`<div class="cover">
+      <div class="row"><span class="badge">${ico(done?'check':'stack')} ${done?'Подходы завершены':'Подход '+(records.length+1)+' из '+plan.sets}</span>${ib('settings','adjust','Настройки таймера')}</div>
+      ${art}</div>
+    <div class="col">${titleRow(plan)}
+      <div class="summary"><span>${ico('time')}${fmt(total())}</span><span>${ico('list')}${word(items().length,'интервал','интервала','интервалов')}</span>
+      <span>${ico('rest')}${plan.rest?'Отдых '+fmt(plan.rest):'Без отдыха'}</span></div>
+    </div>
+    ${bar(items().map(b=>[b.sec,100,b.rest?'break':'']),'seq')}
+    ${rows(plan,'quick')}
+    <div class="end">${done?btn('results',ico('flag')+' Завершить тренировку','primary')+btn('again','Начать заново','text muted'):
+      btn('start',ico('play')+' Начать подход','primary')+btn('manual','Записать вручную','text muted')}</div>`);
+}
+function counter(key,n,min,max,unit=''){
+  return `<div class="counter">${ib('dec:'+key,'minus','Уменьшить',n<=min)}<span>${unit==='time'?fmt(n):n+unit}</span>${ib('inc:'+key,'plus','Увеличить',n>=max)}</div>`;
+}
+function editor(){
+  draft??=copy(plan);
+  const p=draft,multi=p.mode==='multi';
+  display('edit',`${head('Упражнение на время','cancelEdit')}
+    <div class="col"><h1>${multi?'Интервалы':'Один интервал'}</h1>
+    <p>${multi?'Все интервалы подряд составляют один подход.':'Один таймер на каждый подход.'}</p></div>
+    <label>Название упражнения<input id="si-name" maxlength="60" value="${esc(p.name)}"></label>
+    ${picker([['mode:single','Обычный'],['mode:multi','Интервальный']],'mode:'+p.mode)}
+    <div class="col">${rows(p,'block')}${multi?btn('add',ico('plus')+'Добавить интервал','secondary'):''}</div>
+    <div class="list">
+      <div class="row dtrow"><strong>Подходы</strong>${counter('sets',p.sets,1,20)}</div>
+      <div class="row dtrow"><strong>Отдых между подходами</strong>${counter('rest',p.rest,0,600,'time')}</div>
+    </div>
+    <div class="summaryBox">
+      <div class="row"><span>Один подход</span><strong>${fmt(total(p))}</strong></div>
+      <div class="row"><span>Всего без отдыха</span><strong>${fmt(volume(p)*p.sets)}</strong></div>
+    </div>
+    <div class="error" role="alert"></div>
+    <div class="end">${btn('progress','Далее '+ico('arrow'),'primary')}</div>`);
+}
+function openBlock(index){
+  editIndex=index;
+  editFrom=page;
+  draft??=copy(plan);
+  editingBlock=index<0?block('',30):copy(items(draft)[index]);
+  blockForm();
+}
+function blockForm(){
+  const b=editingBlock, multi=draft.mode==='multi';
+  modal(editIndex<0?'Новый интервал':'Интервал '+(editIndex+1),`
+    ${multi?picker([['type:work','Выполнение'],['type:break','Отдых']],b.rest?'type:break':'type:work'):''}
+    <label>Название<input id="si-bname" maxlength="48" placeholder="Например, на локтях" value="${esc(b.title)}"></label>
+    <div class="col"><strong>Длительность</strong>
+      <div class="duration-edit">
+        <label><input id="si-min" type="number" inputmode="numeric" min="0" max="99" value="${Math.floor(b.sec/60)}">мин</label>
+        <label><input id="si-sec" type="number" inputmode="numeric" min="0" max="59" value="${b.sec%60}">сек</label>
+      </div>
+    </div>
+    <div class="row">${[10,30,45,60].map(sec=>btn('preset:'+sec,fmt(sec),'secondary')).join('')}</div>
+    ${editIndex>=0&&multi?`<div class="row tools">
+      ${ib('move:-1','up','Переместить выше',editIndex===0)}
+      ${ib('move:1','down','Переместить ниже',editIndex===items(draft).length-1)}
+      ${btn('copy',ico('copy')+'Копия')}
+      ${btn('remove',ico('trash')+'Удалить','text danger')}
+    </div>`:''}
+    <div class="error" role="alert"></div>
+    ${btn('saveBlock',editIndex<0?'Добавить':'Сохранить','primary')}`);
+}
+function readBlock(){
+  const m=find('#si-min').valueAsNumber,s=find('#si-sec').valueAsNumber;
+  const title=find('#si-bname').value.trim();
+  if(!Number.isInteger(m)||!Number.isInteger(s)||m<0||m>99||s<0||s>59||m+s===0){
+    err('Укажите от 00:01 до 99:59. Секунды — от 0 до 59.');return false;
+  }
+  if(!title){err('Укажите название интервала.');return false}
+  Object.assign(editingBlock,{title,sec:m*60+s});
+  if(editingBlock.rest)editingBlock.step=0;
+  return true;
+}
+function applyBlock(action,arg){
+  if(action!=='remove'&&!readBlock())return;
+  const list=copy(items(draft));
+  if(action==='remove')list.splice(editIndex,1);
+  else if(action==='copy')list.splice(editIndex+1,0,copy(editingBlock));
+  else if(editIndex<0)list.push(editingBlock);
+  else{
+    list[editIndex]=editingBlock;
+    if(action==='move')list.splice(editIndex+arg,0,...list.splice(editIndex,1));
+  }
+  if(!list.some(b=>!b.rest)){err('Оставьте хотя бы один рабочий интервал.');return}
+  draft[draft.mode]=list;
+  if(editFrom==='home')savePlan();
+  else editor();
+}
+function progression(){
+  draft??=copy(plan);
+  const p=draft;
+  display('progress',`${head('Упражнение на время','edit')}
+    <div class="col"><h1>Прогрессия</h1><p>${esc(p.name)} · ${word(p.sets,'подход','подхода','подходов')}</p></div>
+    ${picker([['growth:off','Фиксированная'],['growth:on','С прибавкой']],p.progress?'growth:on':'growth:off')}
+    <p>${p.progress?'Задайте прибавку для каждого интервала. Если выполните все подходы целиком, в следующий раз время увеличится. Ноль оставит цель прежней.':'Длительность интервалов останется прежней после любого результата.'}</p>
+    <div class="list">${items(p).map((b,i)=>`<div class="row dtrow"><div class="col grow">
+      <strong>${esc(b.title)}</strong><div class="small">${fmt(b.sec)}${b.rest?' · отдых':p.progress?' → '+fmt(b.sec+b.step):''}</div></div>
+      ${!b.rest&&p.progress?counter(i,b.step,0,60,' с'):ico(b.rest?'rest':'time')}</div>`).join('')}</div>
+    <div class="hint"><strong>${fmt(volume(p))} → ${fmt(volume(p)+gain(p))}</strong>Работа за один подход${gain(p)?' · +'+gain(p)+' с':' · без изменений'}</div>
+    <div class="end">${btn('savePlan','Сохранить упражнение','primary')}</div>`);
+}
+function savePlan(){
+  if(records.length&&JSON.stringify(plan)!==JSON.stringify(draft)){
+    modal('Изменить упражнение?',`<p>Записанные подходы относятся к предыдущей настройке. Изменение начнёт новый пример тренировки.</p>${btn('replacePlan','Сохранить и начать заново','primary')}${btn('dismiss','Вернуться') }`);return;
+  }
+  plan=draft;home();message('Упражнение сохранено');
+}
+
+function soundReady(){
+  try{
+    if(!ctx&&window.AudioContext)ctx=new AudioContext();
+    if(ctx?.state==='suspended')ctx.resume().catch(()=>{});
+  }catch{}
+}
+function signal(finish=false){
+  if(opts.sound&&ctx?.state==='running'){
+    const oscillator=ctx.createOscillator(),gainNode=ctx.createGain(),now=ctx.currentTime;
+    oscillator.frequency.value=finish?950:720;
+    gainNode.gain.setValueAtTime(.0001,now);
+    gainNode.gain.exponentialRampToValueAtTime(.11,now+.012);
+    gainNode.gain.exponentialRampToValueAtTime(.0001,now+.22);
+    oscillator.connect(gainNode).connect(ctx.destination);
+    oscillator.start(now);oscillator.stop(now+.23);
+  }
+  if(opts.vibe&&navigator.vibrate)try{navigator.vibrate(finish?[80,60,80]:70)}catch{}
+}
+function phase(stage,pos=0,carry=0){
+  const b=items()[pos];
+  timer={stage,pos,elapsed:carry,stamp:performance.now(),paused:false,warning:0,
+    duration:stage==='lead'?opts.lead:stage==='rest'?plan.rest:b.sec,
+    rec:stage==='work'&&timer?timer.rec:items().map(()=>0)};
+  drawClock();
+}
+function begin(noLead=false){
+  if(records.length===plan.sets)records=[];
+  preview=false;
+  timer=null;
+  soundReady();
+  phase(opts.lead&&!noLead?'lead':'work');
+}
+function clockName(t){
+  if(t.stage==='rest')return 'Отдых';
+  if(t.stage==='lead')return 'Приготовьтесь';
+  return items()[t.pos].title;
+}
+function drawClock(){
+  const t=timer,rest=t.stage==='rest',lead=t.stage==='lead',pos=t.pos,b=items()[pos];
+  const setNumber=rest&&preview?1:records.length+(rest?0:1);
+  const next=rest||lead?items()[0]:items()[pos+1];
+  const track=bar(items().map((x,i)=>[x.sec,rest||!lead&&i<pos?100:0,rest||!lead&&i<pos?'past':x.rest?'break':'']));
+  const name=t.paused?'Пауза':clockName(t);
+  const label=t.paused?clockName(t):rest?(preview?'Пример отдыха':'Подход записан'):lead?'Старт через':(b.rest?'Отдых':'Интервал')+' '+(pos+1)+' из '+items().length;
+  const future=rest?'Подход '+(setNumber+1)+' из '+plan.sets:next?next.title:records.length+1<plan.sets?(plan.rest?'Отдых между подходами':'Следующий подход'):'Конец упражнения';
+  const after=rest?total():next?next.sec:records.length+1<plan.sets?plan.rest:0;
+  display(rest?'rest':'timer',`<div class="si-head">${ib('stop','close',rest?'Закончить отдых':'Завершить подход')}
+    <div class="title">${esc(plan.name)}<span class="small">Подход ${setNumber} из ${plan.sets}</span></div>
+    ${ib('audio',opts.sound?'sound':'mute',opts.sound?'Выключить звук':'Включить звук')}</div>
+    ${track}
+    <div class="phase" aria-live="polite">
+      <span class="badge">${rest&&!t.paused?ico('check'):''}${esc(label)}</span>
+      <h1>${esc(name)}</h1>
+    </div>
+    <div class="dial">
+      <svg viewBox="0 0 280 280" aria-hidden="true">
+        <circle cx="140" cy="140" r="132" stroke="var(--faint)" stroke-width="12" fill="none"/>
+        <circle class="dial_arc" cx="140" cy="140" r="132" stroke="var(--paint)" stroke-width="12" stroke-linecap="round" fill="none" transform="rotate(-90 140 140)" pathLength="100" stroke-dasharray="100 100"/>
+        <circle cx="140" cy="140" r="115" stroke="var(--line)" stroke-width="6" fill="none" pathLength="360" stroke-dasharray=".8 5.2"/>
+        <circle class="dial_dot" cx="140" cy="8" r="4" fill="var(--paper)"/>
+      </svg>
+      <div class="dial_data"><b role="timer" class="si-count"></b><span class="small si-left"></span></div>
+    </div>
+    <div class="next row">${ico(next?.rest?'rest':!next&&!rest?'flag':'next')}
+      <div class="col grow"><span class="small">${rest?'После отдыха':lead?'Первый интервал':'Далее'}</span><b>${esc(future)}</b></div>
+      <strong>${after?fmt(after):''}</strong>
+    </div>
+    <div class="end">
+      ${btn('pause',t.paused?ico('play')+'Продолжить':ico('pause')+'Пауза','primary')}
+      ${rest?`<div class="row">${btn('restPlus','+15 секунд')}${btn('skip','Пропустить отдых')}</div>`:
+        `<div class="row">${btn('stop',lead?'Отменить':'Завершить','text muted')}${btn('skip',(lead?'Начать сейчас':'Пропустить')+ico('next'))}</div>`}
+    </div>`,'clock'+(rest||!lead&&b.rest?' rest':'')+(t.paused?' paused':''));
+  paint();
+}
+function paint(){
+  const t=timer,pos=t.pos;
+  const left=Math.max(0,t.duration-t.elapsed);
+  const portion=Math.min(1,left/t.duration);
+  const seconds=Math.ceil(left);
+  const remaining=seconds+sum(items().slice(pos+1).map(b=>b.sec));
+  const digits=find('.si-count');
+  if(digits.textContent!==fmt(seconds)){
+    digits.textContent=fmt(seconds);
+    find('.si-left').textContent=t.stage==='rest'?'До следующего подхода':t.stage==='lead'?'До начала':'До конца подхода '+fmt(remaining);
+    find('.dial').classList.toggle('warning',seconds<=3&&!t.paused&&t.stage!=='rest');
+  }
+  find('.dial_arc').setAttribute('stroke-dashoffset',100*(1-portion));
+  find('.dial_dot').setAttribute('transform','rotate('+(portion*360)+' 140 140)');
+  if(t.stage==='work')find('.bars').children[pos].firstElementChild.style.width=(100*(1-portion))+'%';
+}
+function nextPhase(skipped=false){
+  const {stage,pos,elapsed,duration,rec}=timer;
+  const carry=skipped?0:Math.max(0,elapsed-duration);
+  if(stage==='rest'){
+    signal(true);
+    const example=preview;
+    home();
+    if(example){message('Пример отдыха завершён. Результаты не изменились.');return}
+    if(opts.watch&&!skipped)message('Часы · Отдых завершён. Начните следующий подход.');
+    return;
+  }
+  if(stage==='work')rec[pos]=skipped?Math.min(duration,Math.floor(elapsed)):duration;
+  const next=stage==='lead'?0:pos+1;
+  if(next>=items().length){
+    signal(true);
+    if(actual(rec)===0){home();message('Нет выполненных интервалов. Подход не записан.');return}
+    saveRecord(rec,carry);
+    return;
+  }
+  phase('work',next,carry);
+  signal();
+  if(opts.watch)message('Часы · '+clockName(timer)+' · '+fmt(timer.duration));
+}
+function tick(){
+  if(!timer||timer.paused)return;
+  const now=performance.now();
+  timer.elapsed+=Math.max(0,now-timer.stamp)*speed/1000;
+  timer.stamp=now;
+  while(timer&&!timer.paused&&timer.elapsed>=timer.duration)nextPhase();
+  if(timer)paint();
+}
+function saveRecord(rec,carry=0){
+  timer=null;
+  records.push(rec);
+  preview=false;
+  if(records.length>=plan.sets){home();return}
+  if(plan.rest)phase('rest',0,carry);
+  else{home();message('Подход записан · '+fmt(actual(rec)))}
+}
+function manual(){
+  modal('Записать подход',`<p>Укажите фактическое время в секундах. Для пропущенного интервала оставьте 0.</p>
+    <div class="list">${items().map((b,i)=>b.rest?'':`<label class="row dtrow"><span class="grow">${esc(b.title)}</span>
+      <input data-manual="${i}" type="number" min="0" max="5999" value="${b.sec}" inputmode="numeric" style="width:76px">с</label>`).join('')}</div>
+    <div class="error" role="alert"></div>${btn('log','Записать подход','primary')}`);
+}
+function logManual(){
+  const rec=items().map(()=>0);
+  for(const input of pop.querySelectorAll('input')){
+    const n=input.valueAsNumber;
+    if(!Number.isInteger(n)||n<0||n>5999){err('Введите целое число от 0 до 5999 секунд.');return}
+    rec[Number(input.dataset.manual)]=n;
+  }
+  if(!actual(rec)){err('Укажите длительность хотя бы одного интервала.');return}
+  soundReady();
+  saveRecord(rec);
+}
+function partial(){
+  const rec=timer.rec.slice();
+  rec[timer.pos]=Math.floor(timer.elapsed);
+  return rec;
+}
+let resumeOnClose=false;
+function stop(){
+  if(timer.stage==='lead'){home();return}
+  if(timer.stage==='rest'){nextPhase(true);return}
+  resumeOnClose=!timer.paused;
+  timer.paused=true;drawClock();
+  const sec=actual(partial());
+  modal('Завершить подход?',`<p>Выполнено ${fmt(sec)} из ${fmt(volume())} рабочего времени. ${sec?'Можно записать фактическое время. Цель не увеличится.':'Пока нет выполненных интервалов.'}</p>
+    ${sec?btn('logPartial','Записать '+fmt(sec),'primary'):''}
+    ${btn('dismiss','Вернуться к таймеру','secondary')}
+    ${btn('discard','Отменить подход','text danger')}`);
+}
+function dismiss(){
+  hidePop();
+  if(timer&&resumeOnClose){timer.paused=false;timer.stamp=performance.now();drawClock()}
+  resumeOnClose=false;
+  if(page==='home')draft=null;
+}
+const fullRecord=()=>items().map(b=>b.sec);
+function examples(){
+  const data=Array.from({length:plan.sets},fullRecord);
+  const work=items().flatMap((b,i)=>b.rest?[]:[i]);
+  const index=work[Math.min(2,work.length-1)];
+  const last=data.at(-1);
+  last[index]=Math.max(0,last[index]-Math.min(18,Math.ceil(last[index]*.3)));
+  return data;
+}
+function results(){
+  const done=sum(shown.map(actual)),target=volume()*plan.sets;
+  const success=shown.length===plan.sets&&shown.every(complete);
+  const percent=Math.round(100*sum(shown.map(rec=>sum(items().map((b,i)=>b.rest?0:Math.min(b.sec,rec[i])))))/target);
+  const raise=success?gain(plan):0;
+  const advice=!success?'Повторите все рабочие интервалы целиком, чтобы закрыть цель.':raise?'Цель выполнена. Прибавка за подход составит '+raise+' с.':'Цель выполнена. Время интервалов останется прежним.';
+  display('results',`${head('Итоги тренировки')}
+    <div class="col"><h1>${esc(plan.name)}</h1><p>${preview?'Пример · ':''}${word(shown.length,'подход','подхода','подходов')} · без учёта отдыха</p></div>
+    <div class="result"><div class="row"><strong class="big">${fmt(done)}</strong><strong class="blue">${success?100:Math.min(99,percent)}% цели</strong></div>
+      ${bar([[1,percent]])}<span class="small">Время работы · план ${fmt(target)}</span>
+    </div>
+    <div class="list">${shown.map((r,j)=>{
+      const ok=complete(r);
+      return btn('expand:'+j,`<span class="num ${ok?'ok':'partial'}">${ico(ok?'check':'partial')}</span><span class="grow">Подход ${j+1}</span><span class="time">${fmt(actual(r))}</span>${ico(expanded===j?'up':'down')}`,'line','aria-expanded="'+(expanded===j)+'"')+
+        (expanded===j?`<div class="details">${items().map((b,i)=>b.rest?'':`<div class="row"><span>${esc(b.title)}</span><strong class="nowrap">${r[i]} / ${b.sec} с</strong></div>`).join('')}</div>`:'');
+    }).join('')}</div>
+    <div class="hint ${success?'good':''}"><strong>Следующая цель · ${fmt(volume()+raise)}</strong>${advice}</div>
+    <div class="end">${btn('again',raise?'Принять цель и начать заново':'Начать заново','primary')}
+    ${preview?btn('example',success?'Показать неполный подход':'Показать полное выполнение'):''}</div>`);
+}
+function showResults(){
+  timer=null;
+  preview=records.length===0;
+  shown=preview?examples():copy(records);
+  expanded=shown.length-1;
+  results();
+}
+function settings(){
+  const option=(key,icon,title,sub)=>btn('option:'+key,`<span class="blue">${ico(icon)}</span><span class="col grow">${title}<span class="small">${sub}</span></span><span class="toggle"></span>`,'option row',`role="switch" aria-checked="${opts[key]}"`);
+  display('settings',`${head('Настройки','leaveSettings')}
+    <div class="col"><h1>Таймер</h1><p>Для упражнений на время и отдыха между подходами.</p></div>
+    <div class="col"><h3>Время на подготовку</h3>
+      ${picker([0,3,5,10].map(s=>['lead:'+s,s?s+' с':'Сразу']),'lead:'+opts.lead)}
+      <p>После нажатия «Начать подход» будет время принять нужное положение.</p>
+    </div>
+    <div class="list">
+      ${option('sound','sound','Звук','Короткий сигнал при смене интервала и в конце подхода.')}
+      ${option('vibe','phone','Вибрация','На устройствах с поддержкой вибрации.')}
+      ${option('watch','watch','Уведомления на часах','Название и время следующего интервала.')}
+    </div>
+    <div class="hint">В макете уведомления показываются на экране. На часы они не отправляются.</div>
+    ${btn('test',ico('bell')+'Проверить сигналы','secondary')}
+    <div class="end">${btn('leaveSettings','Готово','primary')}</div>`);
+}
+
+let pendingRoute='';
+function go(id,force=false){
+  if(page===id&&!force)return;
+  if(timer&&!preview&&!force&&timer.stage!=='lead'&&timer.stage!=='rest'){
+    find('.si-jump').value=page;
+    pendingRoute=id;resumeOnClose=!timer.paused;
+    timer.paused=true;drawClock();
+    modal('Выйти из таймера?',`<p>Текущий подход не будет записан. Остальные результаты сохранятся.</p>${btn('goAnyway','Перейти к макету','primary')}${btn('dismiss','Остаться') }`);return;
+  }
+  timer=null;preview=false;resumeOnClose=false;
+  if(id!=='edit'&&id!=='progress')draft=null;
+  switch(id){
+    case 'home':home();break;
+    case 'edit':editor();break;
+    case 'progress':
+      if(draft&&!draft.name.trim()){find('.si-jump').value=page;err('Введите название упражнения.');return}
+      if(draft)draft.name=draft.name.trim();
+      progression();break;
+    case 'timer':
+      begin(true);break;
+    case 'rest':
+      if(!plan.rest||plan.sets===1){home();message('У этого упражнения нет отдыха между подходами.');break}
+      preview=true;soundReady();phase('rest');break;
+    case 'results':showResults();break;
+    case 'settings':settings();break;
+  }
+}
+function speedTo(value){
+  tick();speed=value;
+  find('.si-speed').querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',el.dataset.act==='speed:'+speed));
+}
+function changeCounter(key,by){
+  if(key==='sets')draft.sets=Math.min(20,Math.max(1,draft.sets+by));
+  else if(key==='rest')draft.rest=Math.min(600,Math.max(0,draft.rest+by*15));
+  else{
+    const b=items(draft)[Number(key)];
+    b.step=Math.min(60,Math.max(0,b.step+by*5));
+    progression();return;
+  }
+  editor();
+}
+function handle(action,arg){
+  const n=Number(arg);
+  switch(action){
+    case 'go':go(arg);break;
+    case 'goAnyway':go(pendingRoute,true);break;
+    case 'speed':speedTo(n);break;
+    case 'home':case 'settings':case 'edit':case 'progress':case 'results':go(action);break;
+    case 'cancelEdit':case 'leaveSettings':case 'discard':home();break;
+    case 'quick':case 'block':openBlock(n);break;
+    case 'mode':draft.mode=arg;editor();break;
+    case 'inc':case 'dec':changeCounter(arg,action==='inc'?1:-1);break;
+    case 'add':openBlock(-1);break;
+    case 'dismiss':dismiss();break;
+    case 'type':{
+      const isRest=arg==='break';
+      const value=find('#si-bname').value;
+      if(!value||value==='Отдых')find('#si-bname').value=isRest?'Отдых':'';
+      editingBlock.rest=isRest;
+      pop.querySelectorAll('.switcher button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.act==='type:'+arg));
+      break;
+    }
+    case 'preset':find('#si-min').value=Math.floor(n/60);find('#si-sec').value=n%60;break;
+    case 'saveBlock':case 'copy':case 'move':case 'remove':applyBlock(action,n);break;
+    case 'growth':draft.progress=arg==='on';progression();break;
+    case 'savePlan':savePlan();break;
+    case 'replacePlan':records=[];savePlan();break;
+    case 'start':begin();break;
+    case 'manual':manual();break;
+    case 'log':logManual();break;
+    case 'logPartial':resumeOnClose=false;saveRecord(partial());break;
+    case 'stop':stop();break;
+    case 'skip':nextPhase(true);break;
+    case 'pause':{
+      const t=timer;tick();if(timer!==t)break;
+      t.paused=!t.paused;t.stamp=performance.now();drawClock();break;
+    }
+    case 'restPlus':timer.duration+=15;paint();break;
+    case 'audio':soundReady();opts.sound=!opts.sound;drawClock();break;
+    case 'lead':opts.lead=n;settings();break;
+    case 'option':opts[arg]=!opts[arg];settings();break;
+    case 'test':{
+      soundReady();signal(true);
+      message(opts.watch?'Часы · '+items()[0].title+' · '+fmt(items()[0].sec):opts.sound||opts.vibe?'Пробный сигнал · смена интервала':'Все сигналы выключены');break;
+    }
+    case 'expand':expanded=expanded===n?-1:n;results();break;
+    case 'example':shown=shown.every(complete)?examples():Array.from({length:plan.sets},fullRecord);expanded=shown.length-1;results();break;
+    case 'again':
+      if(page==='results'&&shown.length===plan.sets&&shown.every(complete)&&plan.progress)
+        items().forEach(b=>{if(!b.rest)b.sec+=b.step});
+      records=[];home();break;
+  }
+}
+function remember(){
+  if(!window.openai?.setWidgetState)return;
+  const state={version:1,plan,opts,speed};
+  if(JSON.stringify(state).length>7000)return;
+  window.openai.setWidgetState({modelContent:{exercise:plan.name,intervals:items(),sets:plan.sets},privateContent:state}).catch(()=>{});
+}
+function restore(snapshot){
+  const v=snapshot?.privateContent;
+  if(v?.version!==1||!v.plan||!v.opts||!Array.isArray(v.plan.multi)||!Array.isArray(v.plan.single)||!['single','multi'].includes(v.plan.mode))return;
+  if(timer||draft||records.length||!pop.hidden)return;
+  plan=copy(v.plan);opts=copy(v.opts);
+  speedTo([1,5,15].includes(v.speed)?v.speed:1);
+  if(page==='home')home();
+  if(page==='settings')settings();
+}
+app.addEventListener('input',event=>{if(event.target.id==='si-name'&&draft)draft.name=event.target.value});
+app.addEventListener('click',event=>{
+  if(event.target===pop){dismiss();return}
+  const el=event.target.closest('button[data-act]');
+  if(!el||el.disabled)return;
+  const [action,arg]=el.dataset.act.split(':');
+  handle(action,arg);
+  if(['savePlan','replacePlan','saveBlock','copy','move','remove','option','audio','lead','again','speed'].includes(action))remember();
+});
+find('.si-jump').addEventListener('change',e=>go(e.target.value));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden){e.preventDefault();dismiss()}});
+window.addEventListener('openai:set_globals',e=>restore(e.detail?.globals?.widgetState));
+home();
+restore(window.openai?.widgetState);
+setInterval(tick,55);
+if(globalThis.Tweak){
+  const view={radius:15};
+  const tweak=new Tweak({container:find('.si-phone'),onChange:()=>app.style.setProperty('--round',view.radius+'px')});
+  tweak.addSlider(view,'radius',{min:4,max:24,step:1,unit:'px',label:'Скругление кнопок',reference:'--round'});
+}
+})();
+</script>
+</body>
+</html>

@@ -151,11 +151,7 @@
                     }
                     else if (_form.Mode == DURATION)
                     {
-                        <small class="muted">Когда выдержите заданное время во всех подходах, каждый подход станет длиннее на указанную прибавку.</small>
-                        <div class="wizard-pair">
-                            <label>Время, с <input type="number" min="1" inputmode="numeric" @bind="_form.Seconds" /></label>
-                            <label>Прибавка, с <input type="number" min="1" inputmode="numeric" @bind="_form.SecondsStep" /></label>
-                        </div>
+                        <IntervalEditor Form="_form" />
                     }
                     else
                     {
@@ -324,6 +320,7 @@
         Page.Muscles => "Какие мышцы работают?",
         Page.Mode => "Как менять нагрузку?",
         Page.Volume => "Сколько подходов и отдыха?",
+        Page.Load when _form.Mode == DURATION => "Как пройдёт подход?",
         Page.Load => _form.Mode is CYCLE or DOUBLE or MANUAL ? "С какого веса начнём?" : "С чего начнём?",
         Page.Stages => "Как пройдёт цикл?",
         _ => "Проверьте план"

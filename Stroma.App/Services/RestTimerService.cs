@@ -76,6 +76,7 @@ public sealed class RestTimerService : IRestTimerService
     {
         if (_endUtc.HasValue)
         {
+            RestAlerts.Clear();
             _pausedSeconds = RemainingSeconds;
             _endUtc = null;
             StopPlatformService();
@@ -94,6 +95,8 @@ public sealed class RestTimerService : IRestTimerService
 
     public void Skip()
     {
+        ActiveInterval.Clear();
+        RestAlerts.Clear();
         _endUtc = null;
         _pausedSeconds = null;
         ClearPrefs();
@@ -133,6 +136,7 @@ public sealed class RestTimerService : IRestTimerService
 #if ANDROID
         global::Android.Content.Context context = global::Android.App.Application.Context;
         using global::Android.Content.Intent intent = new(context, typeof(Platforms.Android.RestTimerForegroundService));
+        RestAlerts.Deadline = endUtc.UtcTicks;
         intent.SetAction(Platforms.Android.RestTimerForegroundService.ActionStart);
         intent.PutExtra(Platforms.Android.RestTimerForegroundService.ExtraEndUtcTicks, endUtc.UtcTicks);
         try
